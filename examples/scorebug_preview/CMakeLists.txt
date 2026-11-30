@@ -19,7 +19,8 @@ if(compiled_scorebug)
     message(FATAL_ERROR "The target executable contains the old compiled-in scorebug")
 endif()
 foreach(match_rule_target IN ITEMS
-        sub_84A06F98 sub_84B84208 sub_848AAC20 sub_84D54950 sub_84CF4750 sub_84D0BFD0)
+        sub_84A06F98 sub_84B84208 sub_848AAC20 sub_84D54950 sub_84CF4750 sub_84D0BFD0
+        sub_84D02E40 sub_84D004E8)
     file(STRINGS "${SCOREBUG_LINK_MAP}" match_rule_symbol
         REGEX "^ +[0-9A-Fa-f]+:[0-9A-Fa-f]+ +${match_rule_target} +")
     if(NOT match_rule_symbol)
@@ -34,7 +35,7 @@ FetchContent_Declare(minhook
     GIT_TAG c3fcafdc10146beb5919319d0683e44e3c30d537)
 FetchContent_MakeAvailable(minhook)
 add_library(scorebug_preview SHARED scorebug_preview.cpp scorebug_elements.cpp
-    match_rules.cpp legacy_transfers.cpp)
+    match_rules.cpp legacy_transfers.cpp legacy_recruiting.cpp)
 target_include_directories(scorebug_preview PRIVATE ../../sdk/include ../../port/third_party
     "${SCOREBUG_GENERATED_DIR}")
 target_compile_features(scorebug_preview PRIVATE cxx_std_23)

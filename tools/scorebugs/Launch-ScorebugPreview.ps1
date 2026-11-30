@@ -42,11 +42,11 @@ if ($OverlayRoot) {
     $profileArg = @($saved.arguments | Where-Object { $_ -like '--user_data_root=*' })
     if ($profileArg.Count -ne 1) { throw 'Launch settings must identify one user data root.' }
     $profile = $profileArg[0].Substring('--user_data_root='.Length)
-    $ruleFiles = @('chmod-match-rules.json','chmod-legacy-transfers.json') | Where-Object {
+    $ruleFiles = @('chmod-match-rules.json','chmod-legacy-transfers.json','chmod-legacy-recruiting.json') | Where-Object {
         Test-Path -LiteralPath (Join-Path $profile $_) -PathType Leaf
     }
     if (-not $ruleFiles) {
-        throw 'The selected user profile needs chmod-match-rules.json or chmod-legacy-transfers.json.'
+        throw 'The selected user profile needs a CHMOD match, transfer, or recruiting rules file.'
     }
 }
 

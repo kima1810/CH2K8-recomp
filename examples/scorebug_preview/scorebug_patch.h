@@ -32,4 +32,6 @@ bool load_match_rules(const std::filesystem::path& profile);
 bool bind_match_rules(rex::runtime::FunctionDispatcher& dispatcher);
 bool load_transfer_rules(const std::filesystem::path& profile);
 bool bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher);
+bool load_recruiting_rules(const std::filesystem::path& profile);
+bool bind_recruiting_rules(rex::runtime::FunctionDispatcher& dispatcher);
 }

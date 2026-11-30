@@ -73,3 +73,21 @@ the game saves their effects through its ordinary Legacy save path. Test
 with an isolated copy of a Legacy save. See the
 [Xbox transfer findings](../../docs/RPCS3_PORT_PLAN.md#xbox-transfer-pipeline)
 for the implementation boundary.
+
+## Legacy generated recruits
+
+Place `chmod-legacy-recruiting.json` in the test profile and prepare the
+launch with the shared DLL.
+
+```json
+{"version": 1, "international_tier": "elite", "center_height": "taller", "taller_guards_and_wings": true}
+```
+
+- `international_tier` accepts `stock`, `uncapped`, or `elite`. Elite raises
+  an international recruit's tier to at least 3.
+- `center_height` accepts `stock`, `taller` (81–88 inches), or `much_taller`
+  (83–90 inches) before the game's class adjustment.
+- `taller_guards_and_wings` applies base ranges of 70–78 for point guards,
+  73–80 for shooting guards, and 76–82 for small forwards.
+
+Omitted fields use stock behavior. The settings apply at recruit generation.

@@ -6,6 +6,9 @@ checks the exact runtime executable digest before binding. Distribute
 versioned data packs through CHMOD for assets and supported settings. The
 runtime executable and vanilla assets stay untouched. See the
 [distribution policy](MODDING_POLICY.md) and [DLL workflow](EXTENDING_THE_DLL.md).
+Keep the existing scorebug switcher and its asset overlays available alongside
+gameplay and Legacy rules. Preserve the selected extensions in the launch
+configuration so already-installed mods remain part of the launch.
 
 Treat the two RPCS3 revisions as duplicate descriptions of behavior. Implement
 one Xbox feature per behavior and expose mutually exclusive variants through
@@ -22,7 +25,7 @@ artwork styles.
 | 60 FPS on all screens | Video | Trace native timing and pacing before changing frame limits. |
 | Quick Game team order | Team Select | Trace Xbox list construction and preserve eligibility filters. |
 | PF/C dribbling tier | Gameplay | Exact-build DLL hook available for batch gameplay acceptance. The Xbox initializer at `848AAC20` writes tier 2 for the position-only branch and otherwise compares the packed rating at rating record +62 to 80 after division by 100. |
-| Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Trace the Xbox generation stages. Center height and international tier each use one selector. |
+| Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Xbox height and international profile choices are available for batch acceptance. The generator at `84D01B50` branches on the native international-region detector and interpolates the native height roll before applying the class adjustment. Skilled-big ratings and in-game selectors are pending. |
 | Occupied player slot protection | Legacy integrity | Verify Xbox player allocation and all membership references before treating this as a retail defect or applying a fix. |
 | Transfer frequency, two unhappiness presets, no sit-out | Legacy Recruiting | Exact-build DLL hooks and profile choices are available for batch acceptance. The native menu selector is pending. |
 | Big East venue and NCAA venue rotation | Legacy Tournament | Resolve Xbox arena identifiers and schedule writes. |
@@ -53,10 +56,17 @@ At pool creation, admit each eligible departing player once and record the
 source school. During the recruiting window, reserve scholarships using the
 same accounting as ordinary recruiting and revalidate before signing. Confirm
 the outcome for unsigned players through the Xbox Legacy calendar before
-enabling the portal. Use the verified Xbox membership commit for a signed
-player, with the same side effects as a stock transfer. Repeating a commit or
-reloading at the boundary must leave one roster membership and one scholarship
-charge. Keep the current stock transfer path for saves with the portal off.
+enabling the portal. Keep the authoritative player out of any reusable player
+pool throughout the signing window. If recruiting requires a temporary prospect
+record, preserve its binding to the original player across save and reload and
+route signing around freshman/JUCO initialization.
+
+Confirm destination capacity before changing source membership, and verify
+the native add succeeds before considering a signing complete. Repeating a
+commit or reloading at the boundary must leave one roster membership and one
+scholarship charge. Preserve prior school affiliation in past-season records
+and awards. Publish the new affiliation at the normal season transition.
+Keep the current stock transfer path for saves with the portal off.
 
 Verify save and reload before the window opens, while offers are active,
 after signing and after rollover. Compare original and destination rosters,

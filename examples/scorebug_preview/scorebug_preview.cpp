@@ -240,15 +240,17 @@ ChmodStatus CHMOD_CALL initialize(const ChmodHostV2* host) {
             runtime->game_data_root() / "scorebug-probe.ready");
         const bool match_rules = scorebug::load_match_rules(runtime->user_data_root());
         const bool transfer_rules = scorebug::load_transfer_rules(runtime->user_data_root());
-        if (!presentation && !match_rules && !transfer_rules)
+        const bool recruiting_rules = scorebug::load_recruiting_rules(runtime->user_data_root());
+        if (!presentation && !match_rules && !transfer_rules && !recruiting_rules)
             return CHMOD_E_CAPABILITY;
         if (presentation) load_presentation_settings(runtime->user_data_root());
-        targets.reserve(12);
+        targets.reserve(14);
         if (MH_Initialize() != MH_OK) return CHMOD_E_CONFLICT;
         owns_patch_engine = true;
         auto& dispatcher = *runtime->function_dispatcher();
         if ((match_rules && !scorebug::bind_match_rules(dispatcher)) ||
             (transfer_rules && !scorebug::bind_transfer_rules(dispatcher)) ||
+            (recruiting_rules && !scorebug::bind_recruiting_rules(dispatcher)) ||
             (presentation && (!BindScorebugElements(dispatcher) ||
             !scorebug::bind(dispatcher, 0x848635D8, make_string) ||
             !scorebug::bind(dispatcher, 0x84863460, copy_string) ||
