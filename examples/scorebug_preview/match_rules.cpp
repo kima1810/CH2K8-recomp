@@ -21,8 +21,28 @@ constexpr float CentimetersPerInch = 2.54f;
 constexpr float SidelineClearance = 24.f * CentimetersPerInch;
 PPCFunc* initialize_timers = nullptr;
 PPCFunc* initialize_court = nullptr;
+PPCFunc* initialize_dribble_tier = nullptr;
 uint32_t configured_duration = 0;
 float configured_arc = 0;
+bool configured_big_dribbling = false;
+
+void apply_dribble_rules(PPCContext& ctx, uint8_t* base) {
+    const auto player = ctx.r3.u32;
+    const auto animation = ctx.r4.u32;
+    initialize_dribble_tier(ctx, base);
+
+    constexpr uint32_t TierOffset = 588;
+    constexpr uint32_t RatingDataOffset = 316;
+    constexpr uint32_t RatingOffset = 62;
+    constexpr uint16_t TopTierRating = 80 * 100;
+    if (scorebug::read_word(base, animation + TierOffset) != 2) return;
+    const auto ratings = scorebug::read_word(base, player + RatingDataOffset);
+    if (!ratings) return;
+    uint16_t rating;
+    std::memcpy(&rating, base + ratings + RatingOffset, sizeof(rating));
+    scorebug::write_word(base, animation + TierOffset,
+                       std::byteswap(rating) >= TopTierRating ? 0 : 1);
+}
 
 void apply_match_rules(PPCContext& ctx, uint8_t* base) {
     initialize_timers(ctx, base);
@@ -58,6 +78,7 @@ void apply_court_rules(PPCContext& ctx, uint8_t* base) {
 bool scorebug::load_match_rules(const std::filesystem::path& profile) {
     configured_duration = 0;
     configured_arc = 0;
+    configured_big_dribbling = false;
     const auto path = profile / "chmod-match-rules.json";
     if (!std::filesystem::exists(path)) return false;
     if (!std::filesystem::is_regular_file(path) || std::filesystem::file_size(path) > 1024)
@@ -77,14 +98,20 @@ bool scorebug::load_match_rules(const std::filesystem::path& profile) {
             if (!value.is_number() || value < 1 || value > 300)
                 throw std::runtime_error("three_point_distance_inches must be from 1 to 300");
             configured_arc = value.get<float>() * CentimetersPerInch;
+        } else if (name == "bigs_use_ballhandling") {
+            if (!value.is_boolean())
+                throw std::runtime_error("bigs_use_ballhandling must be a boolean");
+            configured_big_dribbling = value.get<bool>();
         } else {
             throw std::runtime_error("Unknown match rule: " + name);
         }
     }
-    return configured_duration || configured_arc;
+    return configured_duration || configured_arc || configured_big_dribbling;
 }
 
 bool scorebug::bind_match_rules(rex::runtime::FunctionDispatcher& dispatcher) {
     return (!configured_duration || hook(dispatcher, 0x84A06F98, apply_match_rules, initialize_timers)) &&
-           (!configured_arc || hook(dispatcher, 0x84B84208, apply_court_rules, initialize_court));
+           (!configured_arc || hook(dispatcher, 0x84B84208, apply_court_rules, initialize_court)) &&
+           (!configured_big_dribbling ||
+            hook(dispatcher, 0x848AAC20, apply_dribble_rules, initialize_dribble_tier));
 }

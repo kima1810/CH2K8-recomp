@@ -18,7 +18,7 @@ file(STRINGS "${SCOREBUG_LINK_MAP}" compiled_scorebug
 if(compiled_scorebug)
     message(FATAL_ERROR "The target executable contains the old compiled-in scorebug")
 endif()
-foreach(match_rule_target IN ITEMS sub_84A06F98 sub_84B84208)
+foreach(match_rule_target IN ITEMS sub_84A06F98 sub_84B84208 sub_848AAC20)
     file(STRINGS "${SCOREBUG_LINK_MAP}" match_rule_symbol
         REGEX "^ +[0-9A-Fa-f]+:[0-9A-Fa-f]+ +${match_rule_target} +")
     if(NOT match_rule_symbol)

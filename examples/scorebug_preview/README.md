@@ -29,7 +29,7 @@ Remove `-PrepareOnly` to start the game. Use `-Style` to override the saved styl
 Place `chmod-match-rules.json` in a test user profile, the path passed as `--user_data_root`:
 
 ```json
-{"version": 1, "shot_clock_seconds": 30, "three_point_distance_inches": 265.75}
+{"version": 1, "shot_clock_seconds": 30, "three_point_distance_inches": 265.75, "bigs_use_ballhandling": true}
 ```
 
 To prepare a test with the original assets and renderer, use a saved CHMOD
@@ -43,9 +43,10 @@ pwsh -File tools/scorebugs/Launch-ScorebugPreview.ps1 `
 
 The preparation command stages a hash-checked DLL and prints the launch
 arguments. For gameplay acceptance, run the same command without
-`-PrepareOnly`. The DLL reads both choices at startup. Omit either field to
+`-PrepareOnly`. The DLL reads the choices at startup. Omit a field to
 keep that rule stock. For the stock comparison, launch with the original
 saved configuration and no shared DLL.
 
 - `shot_clock_seconds` accepts whole seconds from 1 through 99. It replaces the standard 35-second duration at initialization, including the stock reset values. Offensive rebounds still use the native reset policy. See the [shot-clock findings](../../docs/findings/2026-11-21-match-rule-clock.md).
 - `three_point_distance_inches` accepts 1 through 300 inches, including fractions. It sets both the arc radius and the straight corner offset to the same distance. On narrow courts the DLL limits the line to two feet inside each sideline. The scoring boundary changes in memory. Court paint comes from the arena's artwork and needs a matching overlay. See the [three-point findings](../../docs/findings/2026-11-21-three-point-distance.md).
+- `bigs_use_ballhandling` lets players assigned the stock position-only dribble tier use the standard ballhandling threshold. Enable with `true`.

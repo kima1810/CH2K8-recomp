@@ -21,7 +21,7 @@ artwork styles.
 | PS5 and Xbox One glyphs | Presentation, one button-glyph selector | Resolve Xbox glyph assets and package style variants. |
 | 60 FPS on all screens | Video | Trace native timing and pacing before changing frame limits. |
 | Quick Game team order | Team Select | Trace Xbox list construction and preserve eligibility filters. |
-| PF/C dribbling tier | Gameplay | Find the Xbox tier calculation and verify ballhandling thresholds. |
+| PF/C dribbling tier | Gameplay | Exact-build DLL hook available for batch gameplay acceptance. The Xbox initializer at `848AAC20` writes tier 2 for the position-only branch and otherwise compares the packed rating at rating record +62 to 80 after division by 100. |
 | Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Trace the Xbox generation stages. Center height and international tier each use one selector. |
 | Occupied player slot protection | Legacy integrity | Verify Xbox player allocation and all membership references before treating this as a retail defect or applying a fix. |
 | Transfer frequency, two unhappiness presets, no sit-out | Legacy Recruiting | Trace Xbox filters, state writers and eligibility commit. Frequency uses one selector with Stock, More, Much More, Maximum, Maximum with looser value gate, and Extreme. |
