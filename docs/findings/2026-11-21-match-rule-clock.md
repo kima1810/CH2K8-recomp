@@ -24,4 +24,12 @@ The local CHMOD DLL prototype calls the native initializer first. For ordinary 3
 
 ## In-game acceptance
 
-Compare stock 35 and a configured 30 on the same match setup. Check the opening possession, a change of possession, a rim attempt and rebound for each team, a stoppage, the end of a half, and an actual expiration. Compare the native and converted scorebugs and the arena display. Confirm the rule does not activate in modes 7 or 8 or on a nonstandard stock preset. Test with the stock shot-clock option disabled and after removing the profile setting.
+On November 29, 2026, a player tested the CHMOD DLL from `bb12cb3` in Xbox
+recomp Quick Game with stock assets and a separate profile configured for 30
+seconds. The clock started at 30, reset to 30 on a change of possession, and
+reaching zero produced a shot-clock violation.
+
+Remaining checks include the stock 35-second comparison, rim attempts and
+rebounds for each team, stoppages, the end of a half, the converted scorebugs
+and arena display, modes 7 and 8, nonstandard timer presets, and the stock
+shot-clock option disabled.
