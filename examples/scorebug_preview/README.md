@@ -24,18 +24,28 @@ pwsh -File tools/scorebugs/Launch-ScorebugPreview.ps1 `
 
 Remove `-PrepareOnly` to start the game. Use `-Style` to override the saved style for that launch. The Scorebug item becomes available after reopening Presentation and changes the style on the next match load. Its selection is saved in the active user profile.
 
-## Match-rule prototype
+## Match rules
 
-The settings below describe the local research build. Support for them requires
-the separate match-rule implementation and gameplay verification.
-
-Place `chmod-match-rules.json` in the active user profile, the path passed as `--user_data_root`:
+Place `chmod-match-rules.json` in a test user profile, the path passed as `--user_data_root`:
 
 ```json
 {"version": 1, "shot_clock_seconds": 30, "three_point_distance_inches": 265.75}
 ```
 
-The DLL reads the rules once during startup. Omit either field to keep that rule stock, or remove the file to disable both overrides.
+To prepare a test with the original assets and renderer, use a saved CHMOD
+launch configuration for that profile and omit `-OverlayRoot`:
+
+```powershell
+pwsh -File tools/scorebugs/Launch-ScorebugPreview.ps1 `
+  -ProviderDll $scorebugDll -Executable $cleanExe -LaunchSettings $savedLaunch `
+  -AllowNativeCode -PrepareOnly
+```
+
+The preparation command stages a hash-checked DLL and prints the launch
+arguments. For gameplay acceptance, run the same command without
+`-PrepareOnly`. The DLL reads both choices at startup. Omit either field to
+keep that rule stock. For the stock comparison, launch with the original
+saved configuration and no shared DLL.
 
 - `shot_clock_seconds` accepts whole seconds from 1 through 99. It replaces the standard 35-second duration at initialization, including the stock reset values. Offensive rebounds still use the native reset policy. See the [shot-clock findings](../../docs/findings/2026-11-21-match-rule-clock.md).
 - `three_point_distance_inches` accepts 1 through 300 inches, including fractions. It sets both the arc radius and the straight corner offset to the same distance. On narrow courts the DLL limits the line to two feet inside each sideline. The scoring boundary changes in memory. Court paint comes from the arena's artwork and needs a matching overlay. See the [three-point findings](../../docs/findings/2026-11-21-three-point-distance.md).

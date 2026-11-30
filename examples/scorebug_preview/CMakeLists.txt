@@ -18,6 +18,13 @@ file(STRINGS "${SCOREBUG_LINK_MAP}" compiled_scorebug
 if(compiled_scorebug)
     message(FATAL_ERROR "The target executable contains the old compiled-in scorebug")
 endif()
+foreach(match_rule_target IN ITEMS sub_84A06F98 sub_84B84208)
+    file(STRINGS "${SCOREBUG_LINK_MAP}" match_rule_symbol
+        REGEX "^ +[0-9A-Fa-f]+:[0-9A-Fa-f]+ +${match_rule_target} +")
+    if(NOT match_rule_symbol)
+        message(FATAL_ERROR "The target link map is missing ${match_rule_target}")
+    endif()
+endforeach()
 file(SHA256 "${SCOREBUG_EXECUTABLE}" SCOREBUG_EXECUTABLE_SHA256)
 find_package(rexglue CONFIG REQUIRED)
 include(FetchContent)
@@ -25,7 +32,7 @@ FetchContent_Declare(minhook
     GIT_REPOSITORY https://github.com/TsudaKageyu/minhook.git
     GIT_TAG c3fcafdc10146beb5919319d0683e44e3c30d537)
 FetchContent_MakeAvailable(minhook)
-add_library(scorebug_preview SHARED scorebug_preview.cpp scorebug_elements.cpp)
+add_library(scorebug_preview SHARED scorebug_preview.cpp scorebug_elements.cpp match_rules.cpp)
 target_include_directories(scorebug_preview PRIVATE ../../sdk/include ../../port/third_party
     "${SCOREBUG_GENERATED_DIR}")
 target_compile_features(scorebug_preview PRIVATE cxx_std_23)

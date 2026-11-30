@@ -1,8 +1,8 @@
 #Requires -Version 7.0
-# Prepare a normal CHMOD ABI 2 launch with a generated scorebug overlay.
+# Prepare a CHMOD ABI 2 launch with presentation or standalone match rules.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$OverlayRoot,
+    [string]$OverlayRoot,
     [Parameter(Mandatory)][string]$ProviderDll,
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$LaunchSettings,
@@ -11,26 +11,40 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
-if (-not $AllowNativeCode) { throw 'The scorebug DLL requires explicit native-code opt-in.' }
+if (-not $AllowNativeCode) { throw 'The CHMOD DLL requires explicit native-code opt-in.' }
 
-$overlay = (Resolve-Path -LiteralPath $OverlayRoot).Path
 $exe = (Resolve-Path -LiteralPath $Executable).Path
 $dll = (Resolve-Path -LiteralPath $ProviderDll).Path
 $saved = Get-Content -LiteralPath $LaunchSettings -Raw | ConvertFrom-Json
-if ('--ch2k8_renderer=d3d12' -cnotin $saved.arguments) {
-    throw 'The converted scorebug overlay requires D3D12.'
-}
 $oldRootArg = @($saved.arguments | Where-Object { $_ -like '--game_data_root=*' })
 if ($oldRootArg.Count -ne 1) { throw 'Launch settings must identify one original asset root.' }
 $oldRoot = $oldRootArg[0].Substring('--game_data_root='.Length)
-foreach ($file in @('chmod-lock.json','native_dds.index','native_dds_choices.index')) {
-    if ((Get-FileHash -LiteralPath (Join-Path $oldRoot $file)).Hash -ne
-        (Get-FileHash -LiteralPath (Join-Path $overlay $file)).Hash) {
-        throw 'The enabled mods changed. Rebuild the scorebug overlay before preparing a launch.'
+$overlay = (Resolve-Path -LiteralPath $oldRoot).Path
+if ($OverlayRoot) {
+    $overlay = (Resolve-Path -LiteralPath $OverlayRoot).Path
+    if ('--ch2k8_renderer=d3d12' -cnotin $saved.arguments) {
+        throw 'The converted scorebug overlay requires D3D12.'
     }
-}
-if (-not (Test-Path -LiteralPath (Join-Path $overlay 'scorebug-probe.ready') -PathType Leaf)) {
-    throw 'This directory is missing the generated scorebug overlay marker.'
+    foreach ($file in @('chmod-lock.json','native_dds.index','native_dds_choices.index')) {
+        if ((Get-FileHash -LiteralPath (Join-Path $oldRoot $file)).Hash -ne
+            (Get-FileHash -LiteralPath (Join-Path $overlay $file)).Hash) {
+            throw 'The enabled mods changed. Rebuild the scorebug overlay before preparing a launch.'
+        }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $overlay 'scorebug-probe.ready') -PathType Leaf)) {
+        throw 'This directory is missing the generated scorebug overlay marker.'
+    }
+} else {
+    if ($Style) { throw 'Selecting a scorebug style requires a scorebug overlay.' }
+    if (Test-Path -LiteralPath (Join-Path $overlay 'scorebug-probe.ready')) {
+        throw 'Use saved launch settings without the scorebug overlay for standalone match rules.'
+    }
+    $profileArg = @($saved.arguments | Where-Object { $_ -like '--user_data_root=*' })
+    if ($profileArg.Count -ne 1) { throw 'Launch settings must identify one user data root.' }
+    $profile = $profileArg[0].Substring('--user_data_root='.Length)
+    if (-not (Test-Path -LiteralPath (Join-Path $profile 'chmod-match-rules.json') -PathType Leaf)) {
+        throw 'The selected user profile is missing chmod-match-rules.json.'
+    }
 }
 
 $configArg = @($saved.arguments | Where-Object { $_ -like '--ch2k8_mod_config=*' })
@@ -62,12 +76,13 @@ $plan.extensions = @($plan.extensions | Where-Object { $_.id -ne 'org.ch2k8.scor
         dependencies = @()
     }
 )
-$config = Join-Path $destination 'native-mod-launch.json'
+$launchId = [Guid]::NewGuid().ToString('N')
+$config = Join-Path $destination "native-mod-launch-$launchId.json"
 [IO.File]::WriteAllText($config, ($plan | ConvertTo-Json -Depth 16))
 $flags = @($saved.arguments | Where-Object {
     $_ -notmatch '^--(game_data_root|log_file|ch2k8_mod_config|ch2k8_allow_native_mods)='
 })
-$log = Join-Path $destination ('scorebug-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+$log = Join-Path $destination "chmod-$launchId.log"
 $flags += @("--game_data_root=$overlay", "--log_file=$log",
     "--ch2k8_mod_config=$config", '--ch2k8_allow_native_mods=true')
 if ($PrepareOnly) {

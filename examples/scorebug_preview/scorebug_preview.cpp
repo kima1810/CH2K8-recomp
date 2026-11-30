@@ -212,39 +212,47 @@ void CHMOD_CALL shutdown() {
     owns_patch_engine = false;
 }
 
+void load_presentation_settings(const std::filesystem::path& profile) {
+    preference = profile / "chmod-scorebug-preview.json";
+    try {
+        if (std::filesystem::is_regular_file(preference) &&
+            std::filesystem::file_size(preference) < 128) {
+            nlohmann::json saved;
+            std::ifstream(preference) >> saved;
+            const auto value = saved.at("network").get<uint32_t>();
+            if (saved.at("version") == 1 && value <= 1) selected_style = value;
+        }
+    } catch (...) {
+        REXLOG_WARN("Scorebug preference could not be read");
+    }
+    wchar_t style[16]{};
+    const auto length = GetEnvironmentVariableW(L"CH2K8_SCOREBUG_STYLE", style, DWORD(std::size(style)));
+    if (length && length < std::size(style))
+        selected_style = std::wstring_view(style, length) == L"USA Sports" ? 1u : 0u;
+}
+
 ChmodStatus CHMOD_CALL initialize(const ChmodHostV2* host) {
     try {
         auto* runtime = rex::Runtime::instance();
         if (!runtime || !runtime->function_dispatcher() || !matching_executable())
             return CHMOD_E_VERSION;
-        if (!std::filesystem::is_regular_file(runtime->game_data_root() / "scorebug-probe.ready"))
+        const bool presentation = std::filesystem::is_regular_file(
+            runtime->game_data_root() / "scorebug-probe.ready");
+        const bool match_rules = scorebug::load_match_rules(runtime->user_data_root());
+        if (!presentation && !match_rules)
             return CHMOD_E_CAPABILITY;
-        preference = runtime->user_data_root() / "chmod-scorebug-preview.json";
-        try {
-            if (std::filesystem::is_regular_file(preference) &&
-                std::filesystem::file_size(preference) < 128) {
-                nlohmann::json saved;
-                std::ifstream(preference) >> saved;
-                const auto value = saved.at("network").get<uint32_t>();
-                if (saved.at("version") == 1 && value <= 1) selected_style = value;
-            }
-        } catch (...) {
-            REXLOG_WARN("Scorebug preference could not be read");
-        }
-        wchar_t style[16]{};
-        const auto length = GetEnvironmentVariableW(L"CH2K8_SCOREBUG_STYLE", style, DWORD(std::size(style)));
-        if (length && length < std::size(style))
-            selected_style = std::wstring_view(style, length) == L"USA Sports" ? 1u : 0u;
-        targets.reserve(6);
+        if (presentation) load_presentation_settings(runtime->user_data_root());
+        targets.reserve(8);
         if (MH_Initialize() != MH_OK) return CHMOD_E_CONFLICT;
         owns_patch_engine = true;
         auto& dispatcher = *runtime->function_dispatcher();
-        if (!BindScorebugElements(dispatcher) ||
+        if ((match_rules && !scorebug::bind_match_rules(dispatcher)) ||
+            (presentation && (!BindScorebugElements(dispatcher) ||
             !scorebug::bind(dispatcher, 0x848635D8, make_string) ||
             !scorebug::bind(dispatcher, 0x84863460, copy_string) ||
             !scorebug::bind(dispatcher, 0x84746438, measure_string) ||
             !scorebug::hook(dispatcher, 0x84D27690, scene, original_scene) ||
-            !scorebug::hook(dispatcher, 0x847DC530, options, original_options)) {
+            !scorebug::hook(dispatcher, 0x847DC530, options, original_options)))) {
             shutdown();
             return CHMOD_E_CONFLICT;
         }
@@ -258,7 +266,7 @@ ChmodStatus CHMOD_CALL initialize(const ChmodHostV2* host) {
             shutdown();
             return CHMOD_E_CONFLICT;
         }
-        constexpr char message[] = "Scorebug DLL patches installed";
+        constexpr char message[] = "CHMOD presentation and match rule feature hooks initialized";
         host->log(host->session, 2, message, sizeof(message) - 1);
         return CHMOD_OK;
     } catch (...) {

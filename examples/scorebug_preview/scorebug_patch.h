@@ -6,6 +6,7 @@
 #include <rex/system/function_dispatcher.h>
 #include <bit>
 #include <cstring>
+#include <filesystem>
 
 namespace scorebug {
 inline uint32_t read_word(const uint8_t* base, uint32_t address) {
@@ -27,4 +28,6 @@ inline bool bind(rex::runtime::FunctionDispatcher& dispatcher, uint32_t address,
 
 bool hook(rex::runtime::FunctionDispatcher& dispatcher, uint32_t address,
           PPCFunc* replacement, PPCFunc*& original);
+bool load_match_rules(const std::filesystem::path& profile);
+bool bind_match_rules(rex::runtime::FunctionDispatcher& dispatcher);
 }
