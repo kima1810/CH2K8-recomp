@@ -50,3 +50,26 @@ saved configuration and no shared DLL.
 - `shot_clock_seconds` accepts whole seconds from 1 through 99. It replaces the standard 35-second duration at initialization, including the stock reset values. Offensive rebounds still use the native reset policy. See the [shot-clock findings](../../docs/findings/2026-11-21-match-rule-clock.md).
 - `three_point_distance_inches` accepts 1 through 300 inches, including fractions. It sets both the arc radius and the straight corner offset to the same distance. On narrow courts the DLL limits the line to two feet inside each sideline. The scoring boundary changes in memory. Court paint comes from the arena's artwork and needs a matching overlay. See the [three-point findings](../../docs/findings/2026-11-21-three-point-distance.md).
 - `bigs_use_ballhandling` lets players assigned the stock position-only dribble tier use the standard ballhandling threshold. Enable with `true`.
+
+## Legacy transfer rules
+
+Use a separate Legacy test profile and place `chmod-legacy-transfers.json` in
+its user data root. The same prepare command stages either rules file.
+
+```json
+{"version": 1, "frequency": "more", "unhappiness": "stock", "immediate_eligibility": true}
+```
+
+- `frequency` accepts `stock`, `more`, `much_more`, `maximum`,
+  `maximum_loose`, or `extreme`. These adjust the chance and value gates
+  for eligible candidates. The native queue still holds up to 400 players.
+- `unhappiness` accepts `stock`, `more` (0.65), or `much_more` (1.0).
+- `immediate_eligibility` applies when the native transfer finalizer adds
+  a player to a destination school. Existing eligibility statuses in saved
+  rosters are outside that event.
+
+Omitted fields use stock behavior. These settings are read at launch and
+the game saves their effects through its ordinary Legacy save path. Test
+with an isolated copy of a Legacy save. See the
+[Xbox transfer findings](../../docs/RPCS3_PORT_PLAN.md#xbox-transfer-pipeline)
+for the implementation boundary.

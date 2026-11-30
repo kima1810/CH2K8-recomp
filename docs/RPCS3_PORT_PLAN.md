@@ -16,15 +16,15 @@ artwork styles.
 | Behavior | Intended menu or workflow | Xbox status |
 | --- | --- | --- |
 | 30-second shot clock, modern three-point distance | Game Rules | Exact-build DLL hooks available for gameplay acceptance. Court paint requires a matching overlay. |
-| Scorebug team text, rank and record | Presentation, one team-label selector | Shared scorebug provider exists. These text modes and automatic conference/postseason logos need Xbox data bindings. |
+| Scorebug team text, rank and record | Presentation | Reuse the prior scorebug mod's rank display. Treat any other label variants and automatic conference/postseason logos as separate work only where the existing scorebug lacks them. |
 | Pregame card rank and Team Select rank | Presentation, independent choices | Trace the two Xbox screen data providers. |
-| PS5 and Xbox One glyphs | Presentation, one button-glyph selector | Resolve Xbox glyph assets and package style variants. |
+| PS5 and Xbox One glyphs | Presentation, Button Style | Reuse the existing Xbox/PlayStation menu and conditional DDS package contract. Compare the requested artwork with existing packages before making any additional style variants. |
 | 60 FPS on all screens | Video | Trace native timing and pacing before changing frame limits. |
 | Quick Game team order | Team Select | Trace Xbox list construction and preserve eligibility filters. |
 | PF/C dribbling tier | Gameplay | Exact-build DLL hook available for batch gameplay acceptance. The Xbox initializer at `848AAC20` writes tier 2 for the position-only branch and otherwise compares the packed rating at rating record +62 to 80 after division by 100. |
 | Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Trace the Xbox generation stages. Center height and international tier each use one selector. |
 | Occupied player slot protection | Legacy integrity | Verify Xbox player allocation and all membership references before treating this as a retail defect or applying a fix. |
-| Transfer frequency, two unhappiness presets, no sit-out | Legacy Recruiting | Trace Xbox filters, state writers and eligibility commit. Frequency uses one selector with Stock, More, Much More, Maximum, Maximum with looser value gate, and Extreme. |
+| Transfer frequency, two unhappiness presets, no sit-out | Legacy Recruiting | Exact-build DLL hooks and profile choices are available for batch acceptance. The native menu selector is pending. |
 | Big East venue and NCAA venue rotation | Legacy Tournament | Resolve Xbox arena identifiers and schedule writes. |
 | 68-team field, First Four progression and display | Legacy Tournament | Use one field-size setting after selection, advancement, views and persistence work together. |
 | CPU coach career record, coach carousel service threshold, award weighting, freshman early declarations | Legacy settings | Trace each Xbox data owner and behavior independently. |
@@ -44,10 +44,10 @@ Use an Xbox recruiting view backed by the original college-player identity.
 First trace transfer selection, destination selection, and membership commit
 in the supported Xbox build. Trace the calendar transitions, the recruit
 serializer, and ordinary signing before allowing that view to participate in
-recruiting. The Xbox Legacy findings identify recruiting pools and tasks but
-have yet to establish the transfer queue model or show that a college-player
-record can satisfy the stock prospect record contract. PS3 addresses, types,
-queue limits and eligibility rules cannot establish those Xbox contracts.
+recruiting. Xbox static analysis now identifies the transfer queue, its native
+assignment and finalization functions, and the queue serializer. The calendar
+callbacks that call assignment and commit still need tracing, along with a
+recruiting representation for an existing college player.
 
 At pool creation, admit each eligible departing player once and record the
 source school. During the recruiting window, reserve scholarships using the
@@ -64,3 +64,26 @@ scholarship balances and player stats across each boundary. Include a full
 roster, simultaneous offers, an unsigned player, a redshirt and profiles
 with and without immediate eligibility. Enable or disable the portal at a
 verified offseason boundary once persistence and recovery are established.
+
+## Xbox transfer pipeline
+
+The generated function bodies for the supported USA Xbox XEX identified in
+the [clock research](findings/2026-11-21-match-rule-clock.md) establish the
+following native paths.
+
+| Xbox function or data | Role |
+| --- | --- |
+| `84BE1870` | Resets the queue. Iterates school rosters, reads the packed state at player +140 and applies state, eligibility, random chance and player-value checks before insertion. |
+| `84BE7A30`, `85C879A0`, `85C88C6C` | Inserts sorted rows containing player, source and destination pointers. The array has 401 slots of 12 bytes with a maximum active count of 400. |
+| `84BE8108` | Iterates the queue and scores candidate schools before choosing destinations. |
+| `84BE7C98` | Removes players from their source schools before resolving destination and no-destination paths. The destination path sets scholarship and eligibility fields and calls school insertion. |
+| `84BE7F10`, `84BE8048` | Save and load the 4-byte count and 4,812-byte array, translating all three pointer fields against the roster storage. |
+| `84BDBA28` | Applies the in-season unhappy-player comparison with class and scholarship factors, then updates the packed state. |
+
+The DLL uses the return address of each relevant call to scope overrides.
+The generator still makes its normal RNG draw. The larger frequency presets
+alter the caller's chance and player-value thresholds. The in-season override
+retains the class and scholarship factors. Immediate eligibility clears the
+fresh transfer code in player +132 before destination insertion, preserving
+the adjacent class and scholarship fields. The settings leave the native
+queue capacity and serializer unchanged.

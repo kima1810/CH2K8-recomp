@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# Prepare a CHMOD ABI 2 launch with presentation or standalone match rules.
+# Prepare a CHMOD ABI 2 launch with presentation or standalone rules.
 [CmdletBinding()]
 param(
     [string]$OverlayRoot,
@@ -37,13 +37,16 @@ if ($OverlayRoot) {
 } else {
     if ($Style) { throw 'Selecting a scorebug style requires a scorebug overlay.' }
     if (Test-Path -LiteralPath (Join-Path $overlay 'scorebug-probe.ready')) {
-        throw 'Use saved launch settings without the scorebug overlay for standalone match rules.'
+        throw 'Use saved launch settings without the scorebug overlay for standalone rules.'
     }
     $profileArg = @($saved.arguments | Where-Object { $_ -like '--user_data_root=*' })
     if ($profileArg.Count -ne 1) { throw 'Launch settings must identify one user data root.' }
     $profile = $profileArg[0].Substring('--user_data_root='.Length)
-    if (-not (Test-Path -LiteralPath (Join-Path $profile 'chmod-match-rules.json') -PathType Leaf)) {
-        throw 'The selected user profile is missing chmod-match-rules.json.'
+    $ruleFiles = @('chmod-match-rules.json','chmod-legacy-transfers.json') | Where-Object {
+        Test-Path -LiteralPath (Join-Path $profile $_) -PathType Leaf
+    }
+    if (-not $ruleFiles) {
+        throw 'The selected user profile needs chmod-match-rules.json or chmod-legacy-transfers.json.'
     }
 }
 
