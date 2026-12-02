@@ -18,10 +18,9 @@ PPCFunc* transfer_rng = nullptr;
 PPCFunc* evaluate_player = nullptr;
 PPCFunc* add_to_school = nullptr;
 PPCFunc* generate_transfers = nullptr;
+PPCFunc* restore_transfers = nullptr;
 
-void inspect_portal_candidates(PPCContext& ctx, uint8_t* base) {
-    generate_transfers(ctx, base);
-
+void inspect_portal_candidates(const uint8_t* base, bool restored) {
     constexpr uint32_t Queue = 0x85C879A0;
     constexpr uint32_t Count = 0x85C88C6C;
     constexpr uint32_t RowSize = 12;
@@ -34,19 +33,33 @@ void inspect_portal_candidates(PPCContext& ctx, uint8_t* base) {
 
     size_t valid = 0;
     uint32_t rejected = 0;
+    uint32_t assigned = 0;
     for (uint32_t index = 0; index < count; ++index) {
         const auto row = Queue + index * RowSize;
         const auto player = scorebug::read_word(base, row);
         const auto source = scorebug::read_word(base, row + 4);
         const auto destination = scorebug::read_word(base, row + 8);
         const auto end = players.begin() + valid;
-        if (!player || !source || destination || std::find(players.begin(), end, player) != end) {
+        if (!player || !source || (destination && (!restored || destination == source)) ||
+            std::find(players.begin(), end, player) != end) {
             ++rejected;
             continue;
         }
         players[valid++] = player;
+        if (destination) ++assigned;
     }
-    REXLOG_INFO("Legacy portal queue: {} eligible rows, {} rejected rows", valid, rejected);
+    REXLOG_INFO("Legacy portal queue after {}: {} valid rows, {} assigned, {} rejected",
+                restored ? "save load" : "generation", valid, assigned, rejected);
+}
+
+void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
+    generate_transfers(ctx, base);
+    inspect_portal_candidates(base, false);
+}
+
+void inspect_restored_transfers(PPCContext& ctx, uint8_t* base) {
+    restore_transfers(ctx, base);
+    inspect_portal_candidates(base, true);
 }
 
 void transfer_chance(PPCContext& ctx, uint8_t* base) {
@@ -157,5 +170,6 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
            (!immediate_eligibility ||
             hook(dispatcher, 0x84D0BFD0, transfer_eligibility, add_to_school)) &&
            (!portal_diagnostics ||
-            hook(dispatcher, 0x84BE1870, inspect_portal_candidates, generate_transfers));
+            (hook(dispatcher, 0x84BE1870, inspect_generated_transfers, generate_transfers) &&
+             hook(dispatcher, 0x84BE8048, inspect_restored_transfers, restore_transfers)));
 }

@@ -111,8 +111,10 @@ queue capacity and serializer unchanged.
   explicit route around allocation and conversion on both paths.
 - `84BE7C98` calls `84CF6880` for a transfer with no destination. That
   wrapper forwards the player to `84836918` using the pool returned by
-  `84843E80`. Keep pending portal players away from that path until their
-  unsigned outcome is resolved.
+  `84843E80`. The pool stores up to 2,500 pointers. The allocator
+  `84CF6950` retrieves and removes a pointer from the same pool. Keep pending
+  portal players away from the release path until their unsigned outcome is
+  resolved.
 - `84BCBFF0` writes recruiting state through `84BF28B8` and the transfer
   queue through `84BE7F10` as separate components. The native queue
   serializes player, source, and destination links. A portal prospect link
@@ -120,6 +122,8 @@ queue capacity and serializer unchanged.
 
 The DLL has opt-in queue diagnostics for portal development. Set
 `"portal_diagnostics": true` in `chmod-legacy-transfers.json` to count unique
-rows after the stock generator returns. The check screens for missing
-player/source links, duplicate player pointers, and preassigned destinations.
-It logs counts without writing guest memory or recording player identities.
+rows after generation and after the Xbox transfer save component is loaded.
+The check screens for missing player/source links and duplicate player
+pointers. It counts assignments after load and rejects assignments back to
+the source school. It logs counts without writing guest memory or recording
+player identities.
