@@ -124,15 +124,19 @@ queue capacity and serializer unchanged.
   by the same component-size function, `84BCBF40`. Establish which outer
   path owns durable save completion before attaching the portal write.
 - The DLL's portal save codec stores roster identities, prospect bindings,
-  and signing state in a versioned payload keyed to the native save digest.
-  Its offline tests cover save mismatch, invalid state, truncation, and
-  round trips. The native adapter still needs to supply the digest and
-  commit the matching portal payload with the Legacy save.
+  and signing state in a versioned payload. In diagnostics mode the adapter
+  hashes the Legacy component after serialization and before deserialization
+  using its native size. It writes and looks up candidate-only snapshots by
+  that hash. Offline tests cover save mismatch, invalid state, truncation,
+  and round trips. Completion of the outer native save transaction and
+  restoration of playable recruiting state are still open.
 
 The DLL has opt-in queue diagnostics for portal development. Set
 `"portal_diagnostics": true` in `chmod-legacy-transfers.json` to count unique
 rows after generation and after the Xbox transfer save component is loaded.
 The check screens for missing player/source links and duplicate player
 pointers. It counts assignments after load and rejects assignments back to
-the source school. It logs counts without writing guest memory or recording
-player identities.
+the source school. The log contains counts. Candidate-only snapshots contain
+roster-relative player and school identities and live under the profile's
+`legacy-portal` directory. The diagnostics leave guest memory and the native
+save contents untouched.

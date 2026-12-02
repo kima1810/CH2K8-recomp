@@ -1,6 +1,7 @@
 #include "scorebug_patch.h"
-#include "portal_state.h"
+#include "portal_store.h"
 
+#include <bcrypt.h>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <rex/logging.h>
@@ -18,8 +19,13 @@ PPCFunc* evaluate_player = nullptr;
 PPCFunc* add_to_school = nullptr;
 PPCFunc* generate_transfers = nullptr;
 PPCFunc* restore_transfers = nullptr;
+PPCFunc* save_legacy = nullptr;
+PPCFunc* load_legacy = nullptr;
+PPCFunc* legacy_save_size = nullptr;
+std::filesystem::path portal_profile;
 
-void inspect_portal_candidates(const uint8_t* base, bool restored) {
+std::optional<legacy_portal::Window> inspect_portal_candidates(
+    const uint8_t* base, const char* stage, bool allow_assignments) {
     constexpr uint32_t Queue = 0x85C879A0;
     constexpr uint32_t Count = 0x85C88C6C;
     constexpr uint32_t RowSize = 12;
@@ -30,7 +36,7 @@ void inspect_portal_candidates(const uint8_t* base, bool restored) {
     const auto count = scorebug::read_word(base, Count);
     if ((!roster && count) || count > legacy_portal::Window::Capacity) {
         REXLOG_WARN("Legacy portal: transfer queue cannot be inspected ({} rows)", count);
-        return;
+        return std::nullopt;
     }
 
     legacy_portal::Window window;
@@ -41,7 +47,7 @@ void inspect_portal_candidates(const uint8_t* base, bool restored) {
         const auto player = scorebug::read_word(base, row);
         const auto source = scorebug::read_word(base, row + 4);
         const auto destination = scorebug::read_word(base, row + 8);
-        if (!player || !source || (destination && (!restored || destination == source)) ||
+        if (!player || !source || (destination && (!allow_assignments || destination == source)) ||
             !window.admit(player - roster, source - roster)) {
             ++rejected;
             continue;
@@ -49,17 +55,92 @@ void inspect_portal_candidates(const uint8_t* base, bool restored) {
         if (destination) ++assigned;
     }
     REXLOG_INFO("Legacy portal queue after {}: {} valid rows, {} assigned, {} rejected",
-                restored ? "save load" : "generation", window.records().size(), assigned, rejected);
+                stage, window.records().size(), assigned, rejected);
+    if (rejected) return std::nullopt;
+    return window;
 }
 
 void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     generate_transfers(ctx, base);
-    inspect_portal_candidates(base, false);
+    try {
+        inspect_portal_candidates(base, "generation", false);
+    } catch (...) {
+        REXLOG_WARN("Legacy portal: could not inspect generated candidates");
+    }
 }
 
 void inspect_restored_transfers(PPCContext& ctx, uint8_t* base) {
     restore_transfers(ctx, base);
-    inspect_portal_candidates(base, true);
+    try {
+        inspect_portal_candidates(base, "queue restore", true);
+    } catch (...) {
+        REXLOG_WARN("Legacy portal: could not inspect restored candidates");
+    }
+}
+
+std::optional<legacy_portal::SaveDigest> legacy_digest(PPCContext& ctx, uint8_t* base,
+                                                        uint32_t address) {
+    if (!address) return std::nullopt;
+    const auto saved = ctx;
+    legacy_save_size(ctx, base);
+    const auto size = ctx.r3.u32;
+    ctx = saved;
+    constexpr uint32_t MaxLegacyBytes = 16 * 1024 * 1024;
+    if (!size || size > MaxLegacyBytes || uint64_t{address} + size > (uint64_t{1} << 32))
+        return std::nullopt;
+
+    auto* buffer = base + address;
+    for (size_t checked = 0; checked < size;) {
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(buffer + checked, &region, sizeof(region)) ||
+            region.State != MEM_COMMIT || (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            return std::nullopt;
+        const auto end = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        checked = end - reinterpret_cast<uintptr_t>(buffer);
+    }
+
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+        return std::nullopt;
+    legacy_portal::SaveDigest digest;
+    const auto status = BCryptHash(algorithm, nullptr, 0, buffer, size,
+                                   digest.data(), static_cast<ULONG>(digest.size()));
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (status < 0) return std::nullopt;
+    return digest;
+}
+
+void snapshot_legacy_save(PPCContext& ctx, uint8_t* base) {
+    const auto buffer = ctx.r3.u32;
+    save_legacy(ctx, base);
+    try {
+        const auto window = inspect_portal_candidates(base, "serialization", true);
+        if (!window || window->records().empty()) return;
+        const auto digest = legacy_digest(ctx, base, buffer);
+        if (!digest || !legacy_portal::store_snapshot(portal_profile, *digest, *window))
+            REXLOG_WARN("Legacy portal: could not store candidate snapshot");
+    } catch (...) {
+        REXLOG_WARN("Legacy portal: candidate snapshot write failed");
+    }
+}
+
+void inspect_legacy_load(PPCContext& ctx, uint8_t* base) {
+    std::optional<legacy_portal::SaveDigest> digest;
+    try {
+        digest = legacy_digest(ctx, base, ctx.r3.u32);
+    } catch (...) {
+        REXLOG_WARN("Legacy portal: could not identify the native save");
+    }
+    load_legacy(ctx, base);
+    if (!digest) return;
+    try {
+        const auto snapshot = legacy_portal::load_snapshot(portal_profile, *digest);
+        if (snapshot)
+            REXLOG_INFO("Legacy portal: matched saved snapshot ({} candidates)",
+                        snapshot->records().size());
+    } catch (...) {
+        REXLOG_WARN("Legacy portal: candidate snapshot read failed");
+    }
 }
 
 void transfer_chance(PPCContext& ctx, uint8_t* base) {
@@ -158,6 +239,7 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
             throw std::runtime_error("Unknown Legacy transfer rule: " + name);
         }
     }
+    if (portal_diagnostics) portal_profile = profile;
     return frequency != Frequency::Stock || unhappiness_threshold > 0 ||
            immediate_eligibility || portal_diagnostics;
 }
@@ -170,6 +252,9 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
            (!immediate_eligibility ||
             hook(dispatcher, 0x84D0BFD0, transfer_eligibility, add_to_school)) &&
            (!portal_diagnostics ||
-            (hook(dispatcher, 0x84BE1870, inspect_generated_transfers, generate_transfers) &&
-             hook(dispatcher, 0x84BE8048, inspect_restored_transfers, restore_transfers)));
+            (bind(dispatcher, 0x84BCBF40, legacy_save_size) &&
+             hook(dispatcher, 0x84BE1870, inspect_generated_transfers, generate_transfers) &&
+             hook(dispatcher, 0x84BE8048, inspect_restored_transfers, restore_transfers) &&
+             hook(dispatcher, 0x84BCBFF0, snapshot_legacy_save, save_legacy) &&
+             hook(dispatcher, 0x84BCC168, inspect_legacy_load, load_legacy)));
 }
