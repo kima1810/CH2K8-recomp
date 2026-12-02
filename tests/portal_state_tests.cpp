@@ -1,4 +1,4 @@
-#include "../examples/scorebug_preview/portal_state.h"
+#include "../examples/scorebug_preview/portal_save.h"
 
 int main() {
     using legacy_portal::Window;
@@ -30,4 +30,23 @@ int main() {
         if (!full.admit(index, 1)) return 8;
     }
     if (full.admit(static_cast<uint32_t>(Window::Capacity), 1)) return 9;
+
+    legacy_portal::SaveDigest digest{};
+    digest[0] = 42;
+    const auto save = legacy_portal::encode_save(window, digest);
+    const auto loaded = legacy_portal::decode_save(save, digest);
+    if (!loaded || legacy_portal::encode_save(*loaded, digest) != save ||
+        !loaded->lookup(0) || !loaded->lookup(0)->signed_player)
+        return 10;
+    auto other_digest = digest;
+    other_digest.back() = 1;
+    if (legacy_portal::decode_save(save, other_digest)) return 11;
+    if (legacy_portal::decode_save(std::span{save}.first(save.size() - 1), digest))
+        return 12;
+    auto corrupt = save;
+    corrupt.back() = 8;
+    if (legacy_portal::decode_save(corrupt, digest)) return 13;
+    corrupt = save;
+    corrupt[3] = 2;
+    if (legacy_portal::decode_save(corrupt, digest)) return 14;
 }

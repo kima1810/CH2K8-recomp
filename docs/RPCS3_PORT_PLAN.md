@@ -119,6 +119,15 @@ queue capacity and serializer unchanged.
   queue through `84BE7F10` as separate components. The native queue
   serializes player, source, and destination links. A portal prospect link
   requires its own verified persistence and load ordering.
+- The outer Xbox load path `84772130` calls `84BCC168` for the matching
+  Legacy buffer. Three outer write paths call `84BCBFF0` before advancing
+  by the same component-size function, `84BCBF40`. Establish which outer
+  path owns durable save completion before attaching the portal write.
+- The DLL's portal save codec stores roster identities, prospect bindings,
+  and signing state in a versioned payload keyed to the native save digest.
+  Its offline tests cover save mismatch, invalid state, truncation, and
+  round trips. The native adapter still needs to supply the digest and
+  commit the matching portal payload with the Legacy save.
 
 The DLL has opt-in queue diagnostics for portal development. Set
 `"portal_diagnostics": true` in `chmod-legacy-transfers.json` to count unique
