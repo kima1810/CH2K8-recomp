@@ -97,3 +97,29 @@ retains the class and scholarship factors. Immediate eligibility clears the
 fresh transfer code in player +132 before destination insertion, preserving
 the adjacent class and scholarship fields. The settings leave the native
 queue capacity and serializer unchanged.
+
+### Recruiting and signing handoff
+
+- `84BF5FA0` calls `84BF5508` to process ordinary recruiting activity for CPU
+  and user teams. Keep the portal compatible with its workload and team
+  filters so both sides can make offers.
+- `84BE1C18` enumerates the native prospect table and checks prospect class,
+  flags, and commitment. Its committed path resolves the destination through
+  `84BF1E90`, then calls player allocation `84CF6950`, recruit conversion
+  `84D01130`, and school insertion `84D0BFD0`. Its later roster-fill path also
+  allocates and converts unsigned prospects. A transfer prospect needs an
+  explicit route around allocation and conversion on both paths.
+- `84BE7C98` calls `84CF6880` for a transfer with no destination. That
+  wrapper forwards the player to `84836918` using the pool returned by
+  `84843E80`. Keep pending portal players away from that path until their
+  unsigned outcome is resolved.
+- `84BCBFF0` writes recruiting state through `84BF28B8` and the transfer
+  queue through `84BE7F10` as separate components. The native queue
+  serializes player, source, and destination links. A portal prospect link
+  requires its own verified persistence and load ordering.
+
+The DLL has opt-in queue diagnostics for portal development. Set
+`"portal_diagnostics": true` in `chmod-legacy-transfers.json` to count unique
+rows after the stock generator returns. The check screens for missing
+player/source links, duplicate player pointers, and preassigned destinations.
+It logs counts without writing guest memory or recording player identities.

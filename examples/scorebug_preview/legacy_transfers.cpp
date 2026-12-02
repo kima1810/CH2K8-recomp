@@ -1,7 +1,10 @@
 #include "scorebug_patch.h"
 
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <rex/logging.h>
 #include <stdexcept>
 
 namespace {
@@ -10,9 +13,41 @@ enum class Frequency { Stock, More, MuchMore, Maximum, MaximumLoose, Extreme };
 Frequency frequency = Frequency::Stock;
 float unhappiness_threshold = 0;
 bool immediate_eligibility = false;
+bool portal_diagnostics = false;
 PPCFunc* transfer_rng = nullptr;
 PPCFunc* evaluate_player = nullptr;
 PPCFunc* add_to_school = nullptr;
+PPCFunc* generate_transfers = nullptr;
+
+void inspect_portal_candidates(PPCContext& ctx, uint8_t* base) {
+    generate_transfers(ctx, base);
+
+    constexpr uint32_t Queue = 0x85C879A0;
+    constexpr uint32_t Count = 0x85C88C6C;
+    constexpr uint32_t RowSize = 12;
+    std::array<uint32_t, 400> players{};
+    const auto count = scorebug::read_word(base, Count);
+    if (count > players.size()) {
+        REXLOG_WARN("Legacy portal: unexpected transfer queue count {}", count);
+        return;
+    }
+
+    size_t valid = 0;
+    uint32_t rejected = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        const auto row = Queue + index * RowSize;
+        const auto player = scorebug::read_word(base, row);
+        const auto source = scorebug::read_word(base, row + 4);
+        const auto destination = scorebug::read_word(base, row + 8);
+        const auto end = players.begin() + valid;
+        if (!player || !source || destination || std::find(players.begin(), end, player) != end) {
+            ++rejected;
+            continue;
+        }
+        players[valid++] = player;
+    }
+    REXLOG_INFO("Legacy portal queue: {} eligible rows, {} rejected rows", valid, rejected);
+}
 
 void transfer_chance(PPCContext& ctx, uint8_t* base) {
     const auto caller = ctx.lr;
@@ -72,6 +107,7 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
     frequency = Frequency::Stock;
     unhappiness_threshold = 0;
     immediate_eligibility = false;
+    portal_diagnostics = false;
     const auto path = profile / "chmod-legacy-transfers.json";
     if (!std::filesystem::exists(path)) return false;
     if (!std::filesystem::is_regular_file(path) || std::filesystem::file_size(path) > 1024)
@@ -101,11 +137,16 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
             if (!value.is_boolean())
                 throw std::runtime_error("immediate_eligibility must be a boolean");
             immediate_eligibility = value.get<bool>();
+        } else if (name == "portal_diagnostics") {
+            if (!value.is_boolean())
+                throw std::runtime_error("portal_diagnostics must be a boolean");
+            portal_diagnostics = value.get<bool>();
         } else {
             throw std::runtime_error("Unknown Legacy transfer rule: " + name);
         }
     }
-    return frequency != Frequency::Stock || unhappiness_threshold > 0 || immediate_eligibility;
+    return frequency != Frequency::Stock || unhappiness_threshold > 0 ||
+           immediate_eligibility || portal_diagnostics;
 }
 
 bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher) {
@@ -114,5 +155,7 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
            ((value_threshold() == 0 && unhappiness_threshold == 0) ||
             hook(dispatcher, 0x84CF4750, transfer_evaluation, evaluate_player)) &&
            (!immediate_eligibility ||
-            hook(dispatcher, 0x84D0BFD0, transfer_eligibility, add_to_school));
+            hook(dispatcher, 0x84D0BFD0, transfer_eligibility, add_to_school)) &&
+           (!portal_diagnostics ||
+            hook(dispatcher, 0x84BE1870, inspect_portal_candidates, generate_transfers));
 }
