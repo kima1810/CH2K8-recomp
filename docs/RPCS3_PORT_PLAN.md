@@ -173,9 +173,10 @@ save contents untouched.
 The development-only `experimental_portal` toggle exercises a native
 publication and transfer-finalization path. It claims only records with
 clear listing flags, no commitment and no interest head, then projects the
-original player into that prospect. On transfer finalization the DLL reads
-the native recruiting commitment, checks admission and retires the prospect
-before stock recruit conversion. Unsigned or rejected transfers retain their
-source membership. Native recruiting calendar access, reconciliation of
-scholarship counters, and save recovery still require verification before
-this switch can be used with an ongoing Legacy.
+original player into that prospect. Before `84BE7BC8` updates scholarship
+counters, the DLL reads native recruiting commitments, reserves space for
+existing stock assignments, and retires the portal prospects. The native
+accounting and membership callbacks then consume the same prepared queue.
+Unsigned or rejected transfers retain their source membership. Native
+recruiting calendar access, the resulting scholarship balances, and save
+recovery still require gameplay verification.

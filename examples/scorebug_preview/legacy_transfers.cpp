@@ -26,7 +26,7 @@ PPCFunc* restore_transfers = nullptr;
 PPCFunc* save_legacy = nullptr;
 PPCFunc* load_legacy = nullptr;
 PPCFunc* legacy_save_size = nullptr;
-PPCFunc* finalize_transfers = nullptr;
+PPCFunc* reconcile_transfers = nullptr;
 PPCFunc* committed_school = nullptr;
 PPCFunc* clear_prospect_interest = nullptr;
 std::filesystem::path portal_profile;
@@ -199,10 +199,10 @@ void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     }
 }
 
-void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
+void reconcile_portal_transfers(PPCContext& ctx, uint8_t* base) {
     const auto count = scorebug::read_word(base, Count);
     if (!count || count > legacy_portal::Window::Capacity) {
-        finalize_transfers(ctx, base);
+        reconcile_transfers(ctx, base);
         return;
     }
     const auto roster = scorebug::read_word(base, RosterBasePointer);
@@ -216,8 +216,18 @@ void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
     {
         const std::lock_guard lock(portal_window_mutex);
         const auto original = ctx;
+        std::vector<legacy_portal::SigningRequest> existing;
         std::vector<legacy_portal::SigningRequest> requests;
         std::vector<size_t> request_indices;
+        constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
+        const auto keep_stock = [&](const Transfer& transfer) {
+            rows[written++] = transfer;
+            if (readable_guest_range(base, transfer.source, SchoolSize) &&
+                readable_guest_range(base, transfer.destination, SchoolSize))
+                existing.push_back({transfer.player,
+                    legacy_portal::SchoolSigningFields{base + transfer.source, SchoolSize},
+                    legacy_portal::SchoolSigningFields{base + transfer.destination, SchoolSize}, true});
+        };
         for (uint32_t index = 0; index < count; ++index) {
             const auto row = Queue + index * RowSize;
             Transfer transfer{scorebug::read_word(base, row), scorebug::read_word(base, row + 4),
@@ -228,14 +238,14 @@ void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
             if (found == candidates.end() || !found->prospect ||
                 found->source != transfer.source - roster ||
                 *found->prospect >= table.size() / Stride) {
-                rows[written++] = transfer;
+                keep_stock(transfer);
                 continue;
             }
             const auto* prospect = table.data() + *found->prospect * Stride;
             if (!readable_guest_range(base, transfer.player, 8) ||
                 !std::ranges::equal(std::span{prospect, size_t{8}},
                                     std::span<const uint8_t>{base + transfer.player, 8})) {
-                rows[written++] = transfer;
+                keep_stock(transfer);
                 continue;
             }
             const auto prospect_address = static_cast<uint32_t>(prospect - base);
@@ -247,7 +257,6 @@ void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
             ctx.r3.u64 = prospect_address;
             committed_school(ctx, base);
             transfer.destination = ctx.r3.u32;
-            constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
             if (!readable_guest_range(base, transfer.source, SchoolSize) ||
                 !readable_guest_range(base, transfer.destination, SchoolSize))
                 continue;
@@ -258,9 +267,11 @@ void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
             rows[written++] = transfer;
         }
         ctx = original;
-        const auto plan = legacy_portal::plan_signings(requests);
-        for (size_t index = 0; index < plan.size(); ++index) {
-            if (plan[index] != legacy_portal::SigningReadiness::Ready)
+        const auto stock_count = existing.size();
+        existing.insert(existing.end(), requests.begin(), requests.end());
+        const auto plan = legacy_portal::plan_signings(existing);
+        for (size_t index = 0; index < requests.size(); ++index) {
+            if (plan[stock_count + index] != legacy_portal::SigningReadiness::Ready)
                 rows[request_indices[index]] = {};
         }
         portal_window = {};
@@ -287,7 +298,9 @@ void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
         }
         scorebug::write_word(base, Count, native_count);
     }
-    finalize_transfers(ctx, base);
+    // The stock accounting pass and later membership finalizer now consume
+    // the same destinations.
+    reconcile_transfers(ctx, base);
 }
 
 void inspect_restored_transfers(PPCContext& ctx, uint8_t* base) {
@@ -495,5 +508,5 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
            (!experimental_portal ||
             (bind(dispatcher, 0x84BF1E90, committed_school) &&
              bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
-             hook(dispatcher, 0x84BE7C98, finalize_portal_transfers, finalize_transfers)));
+             hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers)));
 }

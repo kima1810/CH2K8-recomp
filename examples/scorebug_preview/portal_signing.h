@@ -29,10 +29,11 @@ struct SigningRequest {
     uint32_t player;
     SchoolSigningFields source;
     SchoolSigningFields destination;
+    bool stock_assignment = false;
 };
 
-// Requests arrive in native transfer queue order, which uses player evaluation.
-// The result uses the same order and reserves capacity only for ready requests.
+// Supply stock assignments first, then portal requests in native evaluation
+// order. Existing assignments reserve capacity even if the portal would reject them.
 std::vector<SigningReadiness> plan_signings(std::span<const SigningRequest> requests);
 
 }

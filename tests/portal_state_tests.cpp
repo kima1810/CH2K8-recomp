@@ -149,4 +149,10 @@ int main(int argc, char** argv) {
     const std::vector expected{SigningReadiness::Ready,
         SigningReadiness::NoScholarship, SigningReadiness::InvalidMembership};
     if (legacy_portal::plan_signings(requests) != expected) return 36;
+    const std::array with_stock{
+        legacy_portal::SigningRequest{44, source, destination, true},
+        legacy_portal::SigningRequest{42, source, destination},
+    };
+    if (legacy_portal::plan_signings(with_stock)[1] != SigningReadiness::NoScholarship)
+        return 37;
 }

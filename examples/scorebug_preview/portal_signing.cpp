@@ -63,7 +63,9 @@ std::vector<SigningReadiness> plan_signings(std::span<const SigningRequest> requ
         auto& reserved = reservations[request.destination.data()];
         const auto readiness = check_signing(request.player, request.source,
                                              request.destination, reserved);
-        if (readiness == SigningReadiness::Ready) ++reserved;
+        if (readiness == SigningReadiness::Ready ||
+            (request.stock_assignment && readiness != SigningReadiness::AlreadyMoved))
+            ++reserved;
         results.push_back(readiness);
     }
     return results;
