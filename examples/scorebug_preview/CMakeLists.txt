@@ -35,7 +35,7 @@ FetchContent_Declare(minhook
     GIT_TAG c3fcafdc10146beb5919319d0683e44e3c30d537)
 FetchContent_MakeAvailable(minhook)
 add_library(scorebug_preview SHARED scorebug_preview.cpp scorebug_elements.cpp
-    match_rules.cpp legacy_transfers.cpp legacy_recruiting.cpp portal_save.cpp)
+    match_rules.cpp legacy_transfers.cpp legacy_recruiting.cpp portal_save.cpp portal_store.cpp)
 target_include_directories(scorebug_preview PRIVATE ../../sdk/include ../../port/third_party
     "${SCOREBUG_GENERATED_DIR}")
 target_compile_features(scorebug_preview PRIVATE cxx_std_23)

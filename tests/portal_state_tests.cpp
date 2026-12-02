@@ -1,6 +1,10 @@
 #include "../examples/scorebug_preview/portal_save.h"
 
-int main() {
+#ifdef _WIN32
+#include "../examples/scorebug_preview/portal_store.h"
+#endif
+
+int main(int argc, char** argv) {
     using legacy_portal::Window;
     Window window;
     if (!window.admit(0, 1) || window.admit(0, 2) || !window.admit(2, 1))
@@ -49,4 +53,17 @@ int main() {
     corrupt = save;
     corrupt[3] = 2;
     if (legacy_portal::decode_save(corrupt, digest)) return 14;
+#ifdef _WIN32
+    if (argc != 2) return 15;
+    const auto profile = std::filesystem::path{argv[1]};
+    if (!legacy_portal::store_snapshot(profile, digest, window)) return 16;
+    const auto snapshot = legacy_portal::load_snapshot(profile, digest);
+    if (!snapshot || legacy_portal::encode_save(*snapshot, digest) != save ||
+        legacy_portal::load_snapshot(profile, other_digest))
+        return 17;
+    Window empty;
+    if (!legacy_portal::store_snapshot(profile, digest, empty)) return 18;
+    const auto replaced = legacy_portal::load_snapshot(profile, digest);
+    if (!replaced || !replaced->records().empty()) return 19;
+#endif
 }
