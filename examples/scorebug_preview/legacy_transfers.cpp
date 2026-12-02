@@ -30,9 +30,11 @@ PPCFunc* reconcile_transfers = nullptr;
 PPCFunc* committed_school = nullptr;
 PPCFunc* clear_prospect_interest = nullptr;
 PPCFunc* sign_native_recruits = nullptr;
+PPCFunc* advance_offseason_screen = nullptr;
 std::filesystem::path portal_profile;
 std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
+bool portal_screen_opened = false;
 constexpr uint32_t RosterBasePointer = 0x84F993FC;
 constexpr uint32_t Queue = 0x85C879A0;
 constexpr uint32_t Count = 0x85C88C6C;
@@ -137,6 +139,21 @@ void sign_recruits_without_portal_duplicates(PPCContext& ctx, uint8_t* base) {
     sign_native_recruits(ctx, base);
 }
 
+void show_portal_recruiting(PPCContext& ctx, uint8_t* base) {
+    constexpr uint32_t OffseasonAdvanceReturn = 0x8478C428;
+    constexpr uint32_t IncomingTransferMenu = 0x8214F718;
+    constexpr uint32_t RecruitingMenu = 0x82155CA0;
+    if (ctx.lr == OffseasonAdvanceReturn && ctx.r4.u32 == IncomingTransferMenu) {
+        const std::lock_guard lock(portal_window_mutex);
+        if (!portal_screen_opened && std::ranges::any_of(portal_window.records(),
+                [](const auto& candidate) { return candidate.prospect.has_value(); })) {
+            portal_screen_opened = true;
+            ctx.r4.u64 = RecruitingMenu;
+        }
+    }
+    advance_offseason_screen(ctx, base);
+}
+
 std::optional<legacy_portal::Window> inspect_portal_candidates(
     const uint8_t* base, const char* stage, bool allow_assignments) {
     // The stock transfer serializer rebases all three pointers against this
@@ -231,6 +248,7 @@ void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
         {
             const std::lock_guard lock(portal_window_mutex);
             portal_window = window.value_or(legacy_portal::Window{});
+            portal_screen_opened = false;
         }
         if (!window || window->records().empty()) return;
 
@@ -414,6 +432,7 @@ void inspect_legacy_load(PPCContext& ctx, uint8_t* base) {
     {
         const std::lock_guard lock(portal_window_mutex);
         portal_window = {};
+        portal_screen_opened = false;
     }
     try {
         auto snapshot = digest ? legacy_portal::load_snapshot(portal_profile, *digest)
@@ -566,5 +585,6 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
              bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
              hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers) &&
              hook(dispatcher, 0x84BE1C18, sign_recruits_without_portal_duplicates,
-                  sign_native_recruits)));
+                  sign_native_recruits) &&
+             hook(dispatcher, 0x847E3418, show_portal_recruiting, advance_offseason_screen)));
 }

@@ -190,3 +190,12 @@ queue by name words, position, height and hometown. A marked record left
 unresolved is retired before ordinary signing can allocate a duplicate
 player. The marker's persistence across native saves and the results when
 the DLL is disabled still need verification.
+
+The experimental entry opens the native `RecruitingMenu` descriptor
+(`82155CA0`) once in place of the first incoming-transfer report when the
+window has published prospects. The intercepted call is the offseason
+script's screen transition at `8478C428`. The remaining offseason script
+entries use their stock descriptors. Confirm that the recruiting screen
+initializes for the active user team, allows scholarship actions at that
+calendar point, and returns to the next offseason step before enabling this
+for general play.
