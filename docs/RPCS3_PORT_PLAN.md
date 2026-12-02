@@ -100,6 +100,18 @@ queue capacity and serializer unchanged.
 
 ### Recruiting and signing handoff
 
+- `84BDB6E8` calls `84D021A0` to prepare the prospect table. The latter
+  initializes the recruiting pools at `84BF0648`, walks existing prospect
+  records through `84844820`, and generates individual records through
+  `84D01B50`. `84BF07C0` recycles interest nodes for an existing record and
+  must be accounted for if a slot is reused. Prospect table consumers read
+  the header count and fixed 216-byte stride.
+- The DLL can project an existing Xbox player's name, hometown, position,
+  height, and mapped ratings into a prepared prospect record. This uses
+  the Xbox prospect-to-player conversion at `84D01130` and rating writes
+  at `84D00870` as field evidence. The projection preserves the prepared
+  record's recruiting flags and list ownership. A native slot reservation
+  and the candidate-to-prospect binding must precede publication.
 - `84BF5FA0` calls `84BF5508` to process ordinary recruiting activity for CPU
   and user teams. Keep the portal compatible with its workload and team
   filters so both sides can make offers.

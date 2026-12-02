@@ -1,4 +1,5 @@
 #include "../examples/scorebug_preview/portal_save.h"
+#include "../examples/scorebug_preview/portal_prospect.h"
 
 #ifdef _WIN32
 #include "../examples/scorebug_preview/portal_store.h"
@@ -66,4 +67,23 @@ int main(int argc, char** argv) {
     const auto replaced = legacy_portal::load_snapshot(profile, digest);
     if (!replaced || !replaced->records().empty()) return 19;
 #endif
+    std::array<uint8_t, legacy_portal::ProspectSize> prospect;
+    prospect.fill(0xaa);
+    std::array<uint8_t, legacy_portal::PlayerProfileSize> player{};
+    player[0] = 0x12;
+    player[7] = 0x34;
+    player[35] = 0x63;
+    player[42] = 81;
+    player[43] = 4;
+    player[44] = 0x20;
+    player[45] = 0x08; // 8200
+    if (!legacy_portal::project_prospect(prospect, player) ||
+        prospect[0] != 0x12 || prospect[7] != 0x34 || prospect[8] != 82 ||
+        prospect[45] != 0xaa || prospect[64] != 0xca ||
+        prospect[67] != 0xd1 || prospect[70] != 0xa3 || prospect[71] != 0x1a)
+        return 20;
+    const auto before = prospect;
+    player[43] = 5;
+    if (legacy_portal::project_prospect(prospect, player) || prospect != before)
+        return 21;
 }
