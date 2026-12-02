@@ -38,6 +38,19 @@ void replace_bits(std::span<uint8_t, 4> bytes, uint32_t mask, uint32_t bits) {
 
 }
 
+ProspectUse inspect_prospect_slot(std::span<const uint8_t, ProspectSize> prospect) {
+    constexpr uint8_t Listed = 1;
+    constexpr uint8_t Retained = 4;
+    constexpr uint8_t Committed = 0x80;
+    const auto flags = prospect[45];
+    if ((flags & Retained) || (prospect[64] & Committed) ||
+        read_half(prospect, 74) != 0xffffu)
+        return ProspectUse::Linked;
+    if (flags & Listed) return ProspectUse::Open;
+    if (flags != 0) return ProspectUse::Unknown;
+    return ProspectUse::Unclaimed;
+}
+
 bool project_prospect(std::span<uint8_t, ProspectSize> prospect,
                       std::span<const uint8_t, PlayerProfileSize> player) {
     const uint32_t position = player[43];

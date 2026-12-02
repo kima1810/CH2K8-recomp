@@ -122,4 +122,19 @@ int main(int argc, char** argv) {
     if (legacy_portal::publish_prospect(recruiting, 13, 8, new_prospect, player) ||
         new_prospect[0] != 0x12)
         return 29;
+
+    using legacy_portal::ProspectUse;
+    std::array<uint8_t, legacy_portal::ProspectSize> occupancy{};
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Linked) return 30;
+    occupancy[74] = occupancy[75] = 0xff;
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Unclaimed) return 31;
+    occupancy[45] = 1;
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Open) return 32;
+    occupancy[64] = 0x80;
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Linked) return 33;
+    occupancy[64] = 0;
+    occupancy[45] = 4;
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Linked) return 34;
+    occupancy[45] = 2;
+    if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Unknown) return 35;
 }

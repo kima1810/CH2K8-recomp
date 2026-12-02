@@ -1,4 +1,5 @@
 #include "scorebug_patch.h"
+#include "portal_prospect.h"
 #include "portal_signing.h"
 #include "portal_store.h"
 
@@ -94,7 +95,29 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
 void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     generate_transfers(ctx, base);
     try {
-        inspect_portal_candidates(base, "generation", false);
+        const auto window = inspect_portal_candidates(base, "generation", false);
+        if (!window || window->records().empty()) return;
+
+        constexpr uint32_t RosterBasePointer = 0x84F993FC;
+        constexpr uint32_t ProspectCountOffset = 72;
+        constexpr uint32_t ProspectArrayOffset = 76;
+        constexpr uint32_t MaxProspects = 16000;
+        const auto roster = scorebug::read_word(base, RosterBasePointer);
+        if (!readable_guest_range(base, roster, ProspectArrayOffset + 4)) return;
+        const auto count = scorebug::read_word(base, roster + ProspectCountOffset);
+        const auto array = scorebug::read_word(base, roster + ProspectArrayOffset);
+        constexpr auto Stride = legacy_portal::ProspectSize;
+        if (count > MaxProspects || !readable_guest_range(base, array, count * Stride))
+            return;
+
+        uint32_t unclaimed = 0;
+        for (uint32_t index = 0; index < count; ++index) {
+            const auto row = std::span<const uint8_t, Stride>{base + array + index * Stride, Stride};
+            if (legacy_portal::inspect_prospect_slot(row) == legacy_portal::ProspectUse::Unclaimed)
+                ++unclaimed;
+        }
+        REXLOG_INFO("Legacy portal: {} of {} prospects lack flags or an interest link",
+                    unclaimed, count);
     } catch (...) {
         REXLOG_WARN("Legacy portal: could not inspect generated candidates");
     }

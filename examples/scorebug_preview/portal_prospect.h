@@ -10,6 +10,10 @@ namespace legacy_portal {
 inline constexpr size_t ProspectSize = 216;
 inline constexpr size_t PlayerProfileSize = 144;
 
+enum class ProspectUse { Open, Linked, Unclaimed, Unknown };
+
+ProspectUse inspect_prospect_slot(std::span<const uint8_t, ProspectSize> prospect);
+
 // Overlay the college player's verified Xbox fields onto a native prospect
 // slot. The caller owns slot creation, recruiting flags and lifetime.
 bool project_prospect(std::span<uint8_t, ProspectSize> prospect,
