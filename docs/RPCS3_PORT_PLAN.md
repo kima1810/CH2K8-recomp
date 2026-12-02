@@ -25,12 +25,12 @@ artwork styles.
 | 60 FPS on all screens | Video | Trace native timing and pacing before changing frame limits. |
 | Quick Game team order | Team Select | Trace Xbox list construction and preserve eligibility filters. |
 | PF/C dribbling tier | Gameplay | Exact-build DLL hook available for batch gameplay acceptance. The Xbox initializer at `848AAC20` writes tier 2 for the position-only branch and otherwise compares the packed rating at rating record +62 to 80 after division by 100. |
-| Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Xbox height and international profile choices are available for batch acceptance. The generator at `84D01B50` branches on the native international-region detector and interpolates the native height roll before applying the class adjustment. Skilled-big ratings and in-game selectors are pending. |
-| Occupied player slot protection | Legacy integrity | Verify Xbox player allocation and all membership references before treating this as a retail defect or applying a fix. |
+| Taller guards and wings, two center height presets, skilled bigs, two international recruit presets | Legacy Recruiting | Xbox height, skill and international profile choices are available for batch acceptance. The skilled-big hook scopes the rating remap to the native generator's rating call and preserves its random draw. In-game selectors are pending. |
+| Occupied player slot protection | Legacy integrity | The opt-in Xbox allocator guard skips free-pool entries still listed on a school roster. |
 | Transfer frequency, two unhappiness presets, no sit-out | Legacy Recruiting | Exact-build DLL hooks and profile choices are available for batch acceptance. The native menu selector is pending. |
 | Big East venue and NCAA venue rotation | Legacy Tournament | Resolve Xbox arena identifiers and schedule writes. |
 | 68-team field, First Four progression and display | Legacy Tournament | Use one field-size setting after selection, advancement, views and persistence work together. |
-| CPU coach career record, coach carousel service threshold, award weighting, freshman early declarations | Legacy settings | Trace each Xbox data owner and behavior independently. |
+| CPU coach career record, coach carousel service threshold, award weighting, freshman early declarations | Legacy settings | The freshman option selects the stock junior cutoffs for freshman draft candidates only. The other Xbox data paths remain open. |
 | MyPlayer bench support, stats progression and lineup merit | Player Lock / MyPlayer | Verify Xbox player ownership and live substitution state. Combine overlapping bench behavior where the Xbox implementation permits it. |
 | RPCS3 debug variants and probes | Developer diagnostics | Use native diagnostics for corresponding Xbox research. Keep logging controls out of player presets. |
 

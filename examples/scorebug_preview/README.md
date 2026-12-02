@@ -89,5 +89,14 @@ launch with the shared DLL.
   (83–90 inches) before the game's class adjustment.
 - `taller_guards_and_wings` applies base ranges of 70–78 for point guards,
   73–80 for shooting guards, and 76–82 for small forwards.
+- `skilled_bigs` remaps the native rolls for mid-range, three-point, free throw,
+  ballhandling, and shoot-off-dribble ratings for generated power forwards
+  and centers. Set it to `true` to apply the revised ranges.
+- `protect_player_slots` skips a free-pool return while any school still lists
+  that player. Set it to `true` to enable the guard.
+- `freshmen_declare_early` uses the Xbox junior draft cutoff tables for freshmen
+  when early departures are enabled. The native cutoffs change from 5/15 to
+  20/40. Set it to `true` to enable the rule.
 
-Omitted fields use stock behavior. The settings apply at recruit generation.
+Omitted fields use stock behavior. The height, rating and international
+settings apply at recruit generation.
