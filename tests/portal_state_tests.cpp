@@ -1,0 +1,33 @@
+#include "../examples/scorebug_preview/portal_state.h"
+
+int main() {
+    using legacy_portal::Window;
+    Window window;
+    if (!window.admit(0, 1) || window.admit(0, 2) || !window.admit(2, 1))
+        return 1;
+    if (!window.bind(0, 0) || window.bind(2, 0) || window.commit(0, 1))
+        return 2;
+    if (!window.commit(0, 3) || !window.cancel(0) || window.confirm_signing(0, 3))
+        return 3;
+    if (!window.commit(0, 3) || !window.confirm_signing(0, 3) ||
+        window.confirm_signing(0, 3) || window.commit(0, 4))
+        return 4;
+
+    const auto restored = Window::restore(window.records());
+    if (!restored || !restored->lookup(0) || !restored->lookup(0)->signed_player ||
+        restored->lookup(0)->player != 0 || restored->lookup(0)->destination != 3)
+        return 5;
+
+    auto invalid = window.records();
+    invalid[1].prospect = 0;
+    if (Window::restore(invalid)) return 6;
+    invalid[1].prospect.reset();
+    invalid[1].destination = 9;
+    if (Window::restore(invalid)) return 7;
+
+    Window full;
+    for (uint32_t index = 0; index < Window::Capacity; ++index) {
+        if (!full.admit(index, 1)) return 8;
+    }
+    if (full.admit(static_cast<uint32_t>(Window::Capacity), 1)) return 9;
+}

@@ -1,7 +1,6 @@
 #include "scorebug_patch.h"
+#include "portal_state.h"
 
-#include <algorithm>
-#include <array>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <rex/logging.h>
@@ -24,14 +23,17 @@ void inspect_portal_candidates(const uint8_t* base, bool restored) {
     constexpr uint32_t Queue = 0x85C879A0;
     constexpr uint32_t Count = 0x85C88C6C;
     constexpr uint32_t RowSize = 12;
-    std::array<uint32_t, 400> players{};
+    // The stock transfer serializer rebases all three pointers against this
+    // roster base before storing the queue.
+    constexpr uint32_t RosterBasePointer = 0x84F993FC;
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
     const auto count = scorebug::read_word(base, Count);
-    if (count > players.size()) {
-        REXLOG_WARN("Legacy portal: unexpected transfer queue count {}", count);
+    if ((!roster && count) || count > legacy_portal::Window::Capacity) {
+        REXLOG_WARN("Legacy portal: transfer queue cannot be inspected ({} rows)", count);
         return;
     }
 
-    size_t valid = 0;
+    legacy_portal::Window window;
     uint32_t rejected = 0;
     uint32_t assigned = 0;
     for (uint32_t index = 0; index < count; ++index) {
@@ -39,17 +41,15 @@ void inspect_portal_candidates(const uint8_t* base, bool restored) {
         const auto player = scorebug::read_word(base, row);
         const auto source = scorebug::read_word(base, row + 4);
         const auto destination = scorebug::read_word(base, row + 8);
-        const auto end = players.begin() + valid;
         if (!player || !source || (destination && (!restored || destination == source)) ||
-            std::find(players.begin(), end, player) != end) {
+            !window.admit(player - roster, source - roster)) {
             ++rejected;
             continue;
         }
-        players[valid++] = player;
         if (destination) ++assigned;
     }
     REXLOG_INFO("Legacy portal queue after {}: {} valid rows, {} assigned, {} rejected",
-                restored ? "save load" : "generation", valid, assigned, rejected);
+                restored ? "save load" : "generation", window.records().size(), assigned, rejected);
 }
 
 void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
