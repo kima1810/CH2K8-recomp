@@ -107,4 +107,19 @@ int main(int argc, char** argv) {
     source[345] = 0;
     if (legacy_portal::check_signing(42, source, destination) != SigningReadiness::AlreadyMoved)
         return 25;
+
+    Window recruiting;
+    std::array<uint8_t, legacy_portal::ProspectSize> new_prospect{};
+    if (!recruiting.admit(12, 3) || !recruiting.admit(13, 3)) return 26;
+    if (legacy_portal::publish_prospect(recruiting, 12, 8, new_prospect, player) ||
+        recruiting.lookup(8) || new_prospect[0])
+        return 27;
+    player[43] = 4;
+    if (!legacy_portal::publish_prospect(recruiting, 12, 8, new_prospect, player) ||
+        !recruiting.lookup(8) || recruiting.lookup(8)->player != 12 || new_prospect[0] != 0x12)
+        return 28;
+    player[0] = 0x55;
+    if (legacy_portal::publish_prospect(recruiting, 13, 8, new_prospect, player) ||
+        new_prospect[0] != 0x12)
+        return 29;
 }

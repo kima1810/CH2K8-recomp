@@ -58,4 +58,15 @@ bool project_prospect(std::span<uint8_t, ProspectSize> prospect,
     return true;
 }
 
+bool publish_prospect(Window& window, uint32_t roster_player, uint32_t slot,
+                      std::span<uint8_t, ProspectSize> prospect,
+                      std::span<const uint8_t, PlayerProfileSize> player) {
+    std::array<uint8_t, ProspectSize> prepared;
+    std::ranges::copy(prospect, prepared.begin());
+    if (!project_prospect(prepared, player) || !window.bind(roster_player, slot))
+        return false;
+    std::ranges::copy(prepared, prospect.begin());
+    return true;
+}
+
 }
