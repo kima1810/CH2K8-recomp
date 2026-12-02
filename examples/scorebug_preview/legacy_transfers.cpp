@@ -5,6 +5,7 @@
 
 #include <bcrypt.h>
 #include <fstream>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <rex/logging.h>
 #include <stdexcept>
@@ -25,6 +26,9 @@ PPCFunc* save_legacy = nullptr;
 PPCFunc* load_legacy = nullptr;
 PPCFunc* legacy_save_size = nullptr;
 std::filesystem::path portal_profile;
+std::mutex portal_window_mutex;
+legacy_portal::Window portal_window;
+constexpr uint32_t RosterBasePointer = 0x84F993FC;
 
 bool readable_guest_range(const uint8_t* base, uint32_t address, size_t size) {
     if (!address || uint64_t{address} + size > (uint64_t{1} << 32)) return false;
@@ -40,6 +44,39 @@ bool readable_guest_range(const uint8_t* base, uint32_t address, size_t size) {
     return true;
 }
 
+std::span<const uint8_t> prospect_table(const uint8_t* base, uint32_t roster) {
+    constexpr uint32_t ProspectCountOffset = 72;
+    constexpr uint32_t ProspectArrayOffset = 76;
+    constexpr uint32_t MaxProspects = 16000;
+    if (!readable_guest_range(base, roster, ProspectArrayOffset + 4)) return {};
+    const auto count = scorebug::read_word(base, roster + ProspectCountOffset);
+    const auto array = scorebug::read_word(base, roster + ProspectArrayOffset);
+    const auto size = count * legacy_portal::ProspectSize;
+    if (!count || count > MaxProspects || !readable_guest_range(base, array, size)) return {};
+    return {base + array, size};
+}
+
+bool matches_native_window(const uint8_t* base, const legacy_portal::Window& saved,
+                           const legacy_portal::Window& native) {
+    const auto& expected = saved.records();
+    const auto& observed = native.records();
+    if (expected.size() != observed.size()) return false;
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    for (size_t index = 0; index < expected.size(); ++index) {
+        const auto& record = expected[index];
+        if (record.player != observed[index].player || record.source != observed[index].source)
+            return false;
+        if (!record.prospect) continue;
+        if (*record.prospect >= table.size() / legacy_portal::ProspectSize) return false;
+        const auto player = roster + record.player;
+        if (!readable_guest_range(base, player, 8)) return false;
+        const auto row = table.subspan(*record.prospect * legacy_portal::ProspectSize);
+        if (!std::ranges::equal(row.first(8), std::span{base + player, size_t{8}})) return false;
+    }
+    return true;
+}
+
 std::optional<legacy_portal::Window> inspect_portal_candidates(
     const uint8_t* base, const char* stage, bool allow_assignments) {
     constexpr uint32_t Queue = 0x85C879A0;
@@ -47,7 +84,6 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
     constexpr uint32_t RowSize = 12;
     // The stock transfer serializer rebases all three pointers against this
     // roster base before storing the queue.
-    constexpr uint32_t RosterBasePointer = 0x84F993FC;
     const auto roster = scorebug::read_word(base, RosterBasePointer);
     const auto count = scorebug::read_word(base, Count);
     if ((!roster && count) || count > legacy_portal::Window::Capacity) {
@@ -96,23 +132,20 @@ void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     generate_transfers(ctx, base);
     try {
         const auto window = inspect_portal_candidates(base, "generation", false);
+        {
+            const std::lock_guard lock(portal_window_mutex);
+            portal_window = window.value_or(legacy_portal::Window{});
+        }
         if (!window || window->records().empty()) return;
 
-        constexpr uint32_t RosterBasePointer = 0x84F993FC;
-        constexpr uint32_t ProspectCountOffset = 72;
-        constexpr uint32_t ProspectArrayOffset = 76;
-        constexpr uint32_t MaxProspects = 16000;
         const auto roster = scorebug::read_word(base, RosterBasePointer);
-        if (!readable_guest_range(base, roster, ProspectArrayOffset + 4)) return;
-        const auto count = scorebug::read_word(base, roster + ProspectCountOffset);
-        const auto array = scorebug::read_word(base, roster + ProspectArrayOffset);
+        const auto table = prospect_table(base, roster);
         constexpr auto Stride = legacy_portal::ProspectSize;
-        if (count > MaxProspects || !readable_guest_range(base, array, count * Stride))
-            return;
+        const auto count = table.size() / Stride;
 
         uint32_t unclaimed = 0;
-        for (uint32_t index = 0; index < count; ++index) {
-            const auto row = std::span<const uint8_t, Stride>{base + array + index * Stride, Stride};
+        for (size_t index = 0; index < count; ++index) {
+            const auto row = table.subspan(index * Stride).first<Stride>();
             if (legacy_portal::inspect_prospect_slot(row) == legacy_portal::ProspectUse::Unclaimed)
                 ++unclaimed;
         }
@@ -162,8 +195,13 @@ void snapshot_legacy_save(PPCContext& ctx, uint8_t* base) {
     try {
         const auto window = inspect_portal_candidates(base, "serialization", true);
         if (!window || window->records().empty()) return;
+        auto saved = *window;
+        {
+            const std::lock_guard lock(portal_window_mutex);
+            if (matches_native_window(base, portal_window, *window)) saved = portal_window;
+        }
         const auto digest = legacy_digest(ctx, base, buffer);
-        if (!digest || !legacy_portal::store_snapshot(portal_profile, *digest, *window))
+        if (!digest || !legacy_portal::store_snapshot(portal_profile, *digest, saved))
             REXLOG_WARN("Legacy portal: could not store candidate snapshot");
     } catch (...) {
         REXLOG_WARN("Legacy portal: candidate snapshot write failed");
@@ -178,12 +216,23 @@ void inspect_legacy_load(PPCContext& ctx, uint8_t* base) {
         REXLOG_WARN("Legacy portal: could not identify the native save");
     }
     load_legacy(ctx, base);
+    {
+        const std::lock_guard lock(portal_window_mutex);
+        portal_window = {};
+    }
     if (!digest) return;
     try {
-        const auto snapshot = legacy_portal::load_snapshot(portal_profile, *digest);
-        if (snapshot)
-            REXLOG_INFO("Legacy portal: matched saved snapshot ({} candidates)",
-                        snapshot->records().size());
+        auto snapshot = legacy_portal::load_snapshot(portal_profile, *digest);
+        if (!snapshot) return;
+        const auto native = inspect_portal_candidates(base, "restore validation", true);
+        if (!native || !matches_native_window(base, *snapshot, *native)) {
+            REXLOG_WARN("Legacy portal: snapshot does not match restored roster or prospects");
+            return;
+        }
+        const auto count = snapshot->records().size();
+        const std::lock_guard lock(portal_window_mutex);
+        portal_window = std::move(*snapshot);
+        REXLOG_INFO("Legacy portal: restored saved snapshot ({} candidates)", count);
     } catch (...) {
         REXLOG_WARN("Legacy portal: candidate snapshot read failed");
     }
