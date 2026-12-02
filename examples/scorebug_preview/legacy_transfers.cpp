@@ -1,4 +1,5 @@
 #include "scorebug_patch.h"
+#include "portal_signing.h"
 #include "portal_store.h"
 
 #include <bcrypt.h>
@@ -24,6 +25,20 @@ PPCFunc* load_legacy = nullptr;
 PPCFunc* legacy_save_size = nullptr;
 std::filesystem::path portal_profile;
 
+bool readable_guest_range(const uint8_t* base, uint32_t address, size_t size) {
+    if (!address || uint64_t{address} + size > (uint64_t{1} << 32)) return false;
+    const auto* buffer = base + address;
+    for (size_t checked = 0; checked < size;) {
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(buffer + checked, &region, sizeof(region)) ||
+            region.State != MEM_COMMIT || (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            return false;
+        const auto end = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        checked = end - reinterpret_cast<uintptr_t>(buffer);
+    }
+    return true;
+}
+
 std::optional<legacy_portal::Window> inspect_portal_candidates(
     const uint8_t* base, const char* stage, bool allow_assignments) {
     constexpr uint32_t Queue = 0x85C879A0;
@@ -42,6 +57,8 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
     legacy_portal::Window window;
     uint32_t rejected = 0;
     uint32_t assigned = 0;
+    uint32_t ready = 0;
+    uint32_t moved = 0;
     for (uint32_t index = 0; index < count; ++index) {
         const auto row = Queue + index * RowSize;
         const auto player = scorebug::read_word(base, row);
@@ -52,10 +69,24 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
             ++rejected;
             continue;
         }
-        if (destination) ++assigned;
+        if (destination) {
+            ++assigned;
+            constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
+            if (!readable_guest_range(base, source, SchoolSize) ||
+                !readable_guest_range(base, destination, SchoolSize))
+                continue;
+            const auto readiness = legacy_portal::check_signing(player,
+                std::span<const uint8_t, SchoolSize>{base + source, SchoolSize},
+                std::span<const uint8_t, SchoolSize>{base + destination, SchoolSize});
+            if (readiness == legacy_portal::SigningReadiness::Ready) ++ready;
+            if (readiness == legacy_portal::SigningReadiness::AlreadyMoved) ++moved;
+        }
     }
     REXLOG_INFO("Legacy portal queue after {}: {} valid rows, {} assigned, {} rejected",
                 stage, window.records().size(), assigned, rejected);
+    if (assigned)
+        REXLOG_INFO("Legacy portal assignments: {} have room to sign, {} already moved",
+                    ready, moved);
     if (rejected) return std::nullopt;
     return window;
 }
@@ -86,18 +117,10 @@ std::optional<legacy_portal::SaveDigest> legacy_digest(PPCContext& ctx, uint8_t*
     const auto size = ctx.r3.u32;
     ctx = saved;
     constexpr uint32_t MaxLegacyBytes = 16 * 1024 * 1024;
-    if (!size || size > MaxLegacyBytes || uint64_t{address} + size > (uint64_t{1} << 32))
+    if (!size || size > MaxLegacyBytes || !readable_guest_range(base, address, size))
         return std::nullopt;
 
     auto* buffer = base + address;
-    for (size_t checked = 0; checked < size;) {
-        MEMORY_BASIC_INFORMATION region{};
-        if (!VirtualQuery(buffer + checked, &region, sizeof(region)) ||
-            region.State != MEM_COMMIT || (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
-            return std::nullopt;
-        const auto end = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
-        checked = end - reinterpret_cast<uintptr_t>(buffer);
-    }
 
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)

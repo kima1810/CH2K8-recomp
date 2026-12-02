@@ -1,5 +1,6 @@
 #include "../examples/scorebug_preview/portal_save.h"
 #include "../examples/scorebug_preview/portal_prospect.h"
+#include "../examples/scorebug_preview/portal_signing.h"
 
 #ifdef _WIN32
 #include "../examples/scorebug_preview/portal_store.h"
@@ -86,4 +87,24 @@ int main(int argc, char** argv) {
     player[43] = 5;
     if (legacy_portal::project_prospect(prospect, player) || prospect != before)
         return 21;
+
+    using legacy_portal::SigningReadiness;
+    std::array<uint8_t, legacy_portal::SchoolSigningFieldsSize> source{};
+    std::array<uint8_t, legacy_portal::SchoolSigningFieldsSize> destination{};
+    source[345] = 1;
+    source[63] = 42;
+    destination[680] = 0x19;
+    if (legacy_portal::check_signing(42, source, destination) != SigningReadiness::Ready ||
+        legacy_portal::check_signing(42, source, destination, 1) != SigningReadiness::NoScholarship)
+        return 22;
+    destination[345] = 18;
+    if (legacy_portal::check_signing(42, source, destination) != SigningReadiness::NoRosterSpace)
+        return 23;
+    destination[345] = 1;
+    destination[63] = 42;
+    if (legacy_portal::check_signing(42, source, destination) != SigningReadiness::InvalidMembership)
+        return 24;
+    source[345] = 0;
+    if (legacy_portal::check_signing(42, source, destination) != SigningReadiness::AlreadyMoved)
+        return 25;
 }
