@@ -221,3 +221,10 @@ When the prospect commits, the same views show the regular class label,
 such as `JR`. The change is in the two class-text providers. It leaves the
 native prospect eligibility class and the original player's class fields
 as they were.
+
+The experimental DLL at `1c598ed` initialized successfully on December 1,
+2026 with stock Xbox assets and an isolated profile. Startup verifies the
+loader accepted the DLL and bound the hooks. Gameplay acceptance still
+requires advancing through an offseason, checking that marked prospects
+appear in Recruiting, offering a scholarship, and verifying the school
+change, player history, class label, and saved state after reload.
