@@ -28,6 +28,7 @@ PPCFunc* save_legacy = nullptr;
 PPCFunc* load_legacy = nullptr;
 PPCFunc* legacy_save_size = nullptr;
 PPCFunc* reconcile_transfers = nullptr;
+PPCFunc* finalize_native_transfers = nullptr;
 PPCFunc* committed_school = nullptr;
 PPCFunc* clear_prospect_interest = nullptr;
 PPCFunc* sign_native_recruits = nullptr;
@@ -43,6 +44,9 @@ std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
 bool portal_screen_opened = false;
 uint32_t portal_class_strings = 0;
+struct PendingMove { uint32_t player, source, destination; };
+std::array<PendingMove, legacy_portal::Window::Capacity> pending_moves{};
+size_t pending_move_count = 0;
 constexpr uint32_t RosterBasePointer = 0x84F993FC;
 constexpr uint32_t Queue = 0x85C879A0;
 constexpr uint32_t Count = 0x85C88C6C;
@@ -387,6 +391,7 @@ void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
             const std::lock_guard lock(portal_window_mutex);
             portal_window = window.value_or(legacy_portal::Window{});
             portal_screen_opened = false;
+            pending_move_count = 0;
         }
         if (!window || window->records().empty()) return;
 
@@ -485,9 +490,14 @@ void reconcile_portal_transfers(PPCContext& ctx, uint8_t* base) {
         const auto stock_count = existing.size();
         existing.insert(existing.end(), requests.begin(), requests.end());
         const auto plan = legacy_portal::plan_signings(existing);
+        pending_move_count = 0;
         for (size_t index = 0; index < requests.size(); ++index) {
-            if (plan[stock_count + index] != legacy_portal::SigningReadiness::Ready)
-                rows[request_indices[index]] = {};
+            auto& row = rows[request_indices[index]];
+            if (plan[stock_count + index] != legacy_portal::SigningReadiness::Ready) {
+                row = {};
+            } else {
+                pending_moves[pending_move_count++] = {row.player, row.source, row.destination};
+            }
         }
         portal_window = {};
     }
@@ -509,6 +519,31 @@ void reconcile_portal_transfers(PPCContext& ctx, uint8_t* base) {
     // The stock accounting pass and later membership finalizer now consume
     // the same destinations.
     reconcile_transfers(ctx, base);
+}
+
+void verify_portal_membership(PPCContext& ctx, uint8_t* base) {
+    finalize_native_transfers(ctx, base);
+
+    const std::lock_guard lock(portal_window_mutex);
+    if (!pending_move_count) return;
+    size_t moved = 0;
+    constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
+    for (size_t index = 0; index < pending_move_count; ++index) {
+        const auto& entry = pending_moves[index];
+        if (!readable_guest_range(base, entry.source, SchoolSize) ||
+            !readable_guest_range(base, entry.destination, SchoolSize))
+            continue;
+        const auto result = legacy_portal::check_signing(entry.player,
+            legacy_portal::SchoolSigningFields{base + entry.source, SchoolSize},
+            legacy_portal::SchoolSigningFields{base + entry.destination, SchoolSize});
+        if (result == legacy_portal::SigningReadiness::AlreadyMoved) ++moved;
+    }
+    if (moved == pending_move_count)
+        REXLOG_INFO("Legacy portal: verified {} original players moved schools", moved);
+    else
+        REXLOG_WARN("Legacy portal: verified {} of {} original players moved schools",
+                    moved, pending_move_count);
+    pending_move_count = 0;
 }
 
 void inspect_restored_transfers(PPCContext& ctx, uint8_t* base) {
@@ -575,6 +610,7 @@ void inspect_legacy_load(PPCContext& ctx, uint8_t* base) {
         const std::lock_guard lock(portal_window_mutex);
         portal_window = {};
         portal_screen_opened = false;
+        pending_move_count = 0;
     }
     try {
         auto snapshot = digest ? legacy_portal::load_snapshot(portal_profile, *digest)
@@ -733,6 +769,7 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
              hook(dispatcher, 0x84C8B8E8, transfer_list_class, recruit_list_class_text) &&
              hook(dispatcher, 0x84BD5EF0, portal_offer_calendar, recruiting_dates_closed) &&
              hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers) &&
+             hook(dispatcher, 0x84BE7C98, verify_portal_membership, finalize_native_transfers) &&
              hook(dispatcher, 0x84BE1C18, sign_recruits_without_portal_duplicates,
                   sign_native_recruits) &&
              hook(dispatcher, 0x847E3418, show_portal_recruiting, advance_offseason_screen)));
