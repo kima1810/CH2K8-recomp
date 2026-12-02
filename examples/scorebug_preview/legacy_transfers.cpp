@@ -58,8 +58,7 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
     legacy_portal::Window window;
     uint32_t rejected = 0;
     uint32_t assigned = 0;
-    uint32_t ready = 0;
-    uint32_t moved = 0;
+    std::vector<legacy_portal::SigningRequest> signings;
     for (uint32_t index = 0; index < count; ++index) {
         const auto row = Queue + index * RowSize;
         const auto player = scorebug::read_word(base, row);
@@ -76,18 +75,19 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
             if (!readable_guest_range(base, source, SchoolSize) ||
                 !readable_guest_range(base, destination, SchoolSize))
                 continue;
-            const auto readiness = legacy_portal::check_signing(player,
+            signings.push_back({player,
                 std::span<const uint8_t, SchoolSize>{base + source, SchoolSize},
-                std::span<const uint8_t, SchoolSize>{base + destination, SchoolSize});
-            if (readiness == legacy_portal::SigningReadiness::Ready) ++ready;
-            if (readiness == legacy_portal::SigningReadiness::AlreadyMoved) ++moved;
+                std::span<const uint8_t, SchoolSize>{base + destination, SchoolSize}});
         }
     }
     REXLOG_INFO("Legacy portal queue after {}: {} valid rows, {} assigned, {} rejected",
                 stage, window.records().size(), assigned, rejected);
-    if (assigned)
+    if (assigned) {
+        const auto plan = legacy_portal::plan_signings(signings);
         REXLOG_INFO("Legacy portal assignments: {} have room to sign, {} already moved",
-                    ready, moved);
+                    std::ranges::count(plan, legacy_portal::SigningReadiness::Ready),
+                    std::ranges::count(plan, legacy_portal::SigningReadiness::AlreadyMoved));
+    }
     if (rejected) return std::nullopt;
     return window;
 }

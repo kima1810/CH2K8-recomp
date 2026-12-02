@@ -1,5 +1,8 @@
 #include "portal_signing.h"
 
+#include <unordered_map>
+#include <unordered_set>
+
 namespace legacy_portal {
 namespace {
 
@@ -45,6 +48,25 @@ SigningReadiness check_signing(uint32_t player,
     if (reservations >= static_cast<unsigned>(open_scholarships))
         return SigningReadiness::NoScholarship;
     return SigningReadiness::Ready;
+}
+
+std::vector<SigningReadiness> plan_signings(std::span<const SigningRequest> requests) {
+    std::unordered_map<const uint8_t*, unsigned> reservations;
+    std::unordered_set<uint32_t> players;
+    std::vector<SigningReadiness> results;
+    results.reserve(requests.size());
+    for (const auto& request : requests) {
+        if (!players.insert(request.player).second) {
+            results.push_back(SigningReadiness::InvalidMembership);
+            continue;
+        }
+        auto& reserved = reservations[request.destination.data()];
+        const auto readiness = check_signing(request.player, request.source,
+                                             request.destination, reserved);
+        if (readiness == SigningReadiness::Ready) ++reserved;
+        results.push_back(readiness);
+    }
+    return results;
 }
 
 }

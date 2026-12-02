@@ -137,4 +137,16 @@ int main(int argc, char** argv) {
     if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Linked) return 34;
     occupancy[45] = 2;
     if (legacy_portal::inspect_prospect_slot(occupancy) != ProspectUse::Unknown) return 35;
+
+    source[345] = 2;
+    source[67] = 43;
+    destination[345] = 0;
+    const std::array requests{
+        legacy_portal::SigningRequest{42, source, destination},
+        legacy_portal::SigningRequest{43, source, destination},
+        legacy_portal::SigningRequest{42, source, destination},
+    };
+    const std::vector expected{SigningReadiness::Ready,
+        SigningReadiness::NoScholarship, SigningReadiness::InvalidMembership};
+    if (legacy_portal::plan_signings(requests) != expected) return 36;
 }
