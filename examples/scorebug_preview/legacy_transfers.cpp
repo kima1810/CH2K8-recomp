@@ -17,6 +17,7 @@ Frequency frequency = Frequency::Stock;
 float unhappiness_threshold = 0;
 bool immediate_eligibility = false;
 bool portal_diagnostics = false;
+bool experimental_portal = false;
 PPCFunc* transfer_rng = nullptr;
 PPCFunc* evaluate_player = nullptr;
 PPCFunc* add_to_school = nullptr;
@@ -25,10 +26,16 @@ PPCFunc* restore_transfers = nullptr;
 PPCFunc* save_legacy = nullptr;
 PPCFunc* load_legacy = nullptr;
 PPCFunc* legacy_save_size = nullptr;
+PPCFunc* finalize_transfers = nullptr;
+PPCFunc* committed_school = nullptr;
+PPCFunc* clear_prospect_interest = nullptr;
 std::filesystem::path portal_profile;
 std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
 constexpr uint32_t RosterBasePointer = 0x84F993FC;
+constexpr uint32_t Queue = 0x85C879A0;
+constexpr uint32_t Count = 0x85C88C6C;
+constexpr uint32_t RowSize = 12;
 
 bool readable_guest_range(const uint8_t* base, uint32_t address, size_t size) {
     if (!address || uint64_t{address} + size > (uint64_t{1} << 32)) return false;
@@ -79,9 +86,6 @@ bool matches_native_window(const uint8_t* base, const legacy_portal::Window& sav
 
 std::optional<legacy_portal::Window> inspect_portal_candidates(
     const uint8_t* base, const char* stage, bool allow_assignments) {
-    constexpr uint32_t Queue = 0x85C879A0;
-    constexpr uint32_t Count = 0x85C88C6C;
-    constexpr uint32_t RowSize = 12;
     // The stock transfer serializer rebases all three pointers against this
     // roster base before storing the queue.
     const auto roster = scorebug::read_word(base, RosterBasePointer);
@@ -128,10 +132,49 @@ std::optional<legacy_portal::Window> inspect_portal_candidates(
     return window;
 }
 
+void publish_transfer_prospects(uint8_t* base, legacy_portal::Window& window) {
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    size_t slot = 0;
+    for (const auto& record : window.records()) {
+        const auto player = roster + record.player;
+        constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+        if (!readable_guest_range(base, player, PlayerSize)) continue;
+        while (slot < table.size() / Stride &&
+               legacy_portal::inspect_prospect_slot(table.subspan(slot * Stride).first<Stride>()) !=
+                   legacy_portal::ProspectUse::Unclaimed)
+            ++slot;
+        if (slot == table.size() / Stride) break;
+
+        // Seed only from an inactive record with no commitment or interest list.
+        // A prospect registered for this window keeps the existing roster index.
+        auto* raw = const_cast<uint8_t*>(table.data() + slot * Stride);
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(raw, &region, sizeof(region)) ||
+            (region.Protect != PAGE_READWRITE && region.Protect != PAGE_WRITECOPY) ||
+            reinterpret_cast<uintptr_t>(raw) + Stride >
+                reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize)
+            break;
+        auto prospect = std::span<uint8_t, Stride>{raw, Stride};
+        const auto player_bytes = std::span<const uint8_t, PlayerSize>{base + player, PlayerSize};
+        if (!legacy_portal::publish_prospect(window, record.player, static_cast<uint32_t>(slot),
+                                             prospect, player_bytes))
+            continue;
+        // Stock prospect iterators use bit 0 to expose an open record.
+        // Class 3 lets the native commitment logic treat it as recruitable now.
+        prospect[65] = (prospect[65] & 0x1f) | (3 << 5);
+        prospect[64] &= 0xfe;
+        prospect[45] = 1;
+        ++slot;
+    }
+}
+
 void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     generate_transfers(ctx, base);
     try {
-        const auto window = inspect_portal_candidates(base, "generation", false);
+        auto window = inspect_portal_candidates(base, "generation", false);
+        if (experimental_portal && window) publish_transfer_prospects(base, *window);
         {
             const std::lock_guard lock(portal_window_mutex);
             portal_window = window.value_or(legacy_portal::Window{});
@@ -154,6 +197,97 @@ void inspect_generated_transfers(PPCContext& ctx, uint8_t* base) {
     } catch (...) {
         REXLOG_WARN("Legacy portal: could not inspect generated candidates");
     }
+}
+
+void finalize_portal_transfers(PPCContext& ctx, uint8_t* base) {
+    const auto count = scorebug::read_word(base, Count);
+    if (!count || count > legacy_portal::Window::Capacity) {
+        finalize_transfers(ctx, base);
+        return;
+    }
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    struct Transfer { uint32_t player, source, destination; };
+    std::array<Transfer, legacy_portal::Window::Capacity> rows{};
+    std::array<uint32_t, legacy_portal::Window::Capacity> retired{};
+    size_t written = 0;
+    size_t retired_count = 0;
+    {
+        const std::lock_guard lock(portal_window_mutex);
+        const auto original = ctx;
+        std::vector<legacy_portal::SigningRequest> requests;
+        std::vector<size_t> request_indices;
+        for (uint32_t index = 0; index < count; ++index) {
+            const auto row = Queue + index * RowSize;
+            Transfer transfer{scorebug::read_word(base, row), scorebug::read_word(base, row + 4),
+                              scorebug::read_word(base, row + 8)};
+            const auto& candidates = portal_window.records();
+            const auto found = std::ranges::find(candidates, transfer.player - roster,
+                                                 &legacy_portal::Candidate::player);
+            if (found == candidates.end() || !found->prospect ||
+                found->source != transfer.source - roster ||
+                *found->prospect >= table.size() / Stride) {
+                rows[written++] = transfer;
+                continue;
+            }
+            const auto* prospect = table.data() + *found->prospect * Stride;
+            if (!readable_guest_range(base, transfer.player, 8) ||
+                !std::ranges::equal(std::span{prospect, size_t{8}},
+                                    std::span<const uint8_t>{base + transfer.player, 8})) {
+                rows[written++] = transfer;
+                continue;
+            }
+            const auto prospect_address = static_cast<uint32_t>(prospect - base);
+            retired[retired_count++] = prospect_address;
+            const auto interest_head = (uint32_t{prospect[74]} << 8) | prospect[75];
+            if (!(prospect[64] & 0x80) || interest_head >= 16000)
+                continue;
+            ctx = original;
+            ctx.r3.u64 = prospect_address;
+            committed_school(ctx, base);
+            transfer.destination = ctx.r3.u32;
+            constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
+            if (!readable_guest_range(base, transfer.source, SchoolSize) ||
+                !readable_guest_range(base, transfer.destination, SchoolSize))
+                continue;
+            request_indices.push_back(written);
+            requests.push_back({transfer.player,
+                std::span<const uint8_t, SchoolSize>{base + transfer.source, SchoolSize},
+                std::span<const uint8_t, SchoolSize>{base + transfer.destination, SchoolSize}});
+            rows[written++] = transfer;
+        }
+        ctx = original;
+        const auto plan = legacy_portal::plan_signings(requests);
+        for (size_t index = 0; index < plan.size(); ++index) {
+            if (plan[index] != legacy_portal::SigningReadiness::Ready)
+                rows[request_indices[index]] = {};
+        }
+        portal_window = {};
+    }
+    if (retired_count) {
+        const auto original = ctx;
+        for (size_t index = 0; index < retired_count; ++index) {
+            const auto prospect = retired[index];
+            ctx = original;
+            ctx.r3.u64 = prospect;
+            clear_prospect_interest(ctx, base);
+            base[prospect + 45] = 0;
+            base[prospect + 64] &= 0x7f;
+        }
+        ctx = original;
+        uint32_t native_count = 0;
+        for (size_t index = 0; index < written; ++index) {
+            const auto& row = rows[index];
+            if (!row.player) continue;
+            const auto address = Queue + native_count++ * RowSize;
+            scorebug::write_word(base, address, row.player);
+            scorebug::write_word(base, address + 4, row.source);
+            scorebug::write_word(base, address + 8, row.destination);
+        }
+        scorebug::write_word(base, Count, native_count);
+    }
+    finalize_transfers(ctx, base);
 }
 
 void inspect_restored_transfers(PPCContext& ctx, uint8_t* base) {
@@ -297,6 +431,7 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
     unhappiness_threshold = 0;
     immediate_eligibility = false;
     portal_diagnostics = false;
+    experimental_portal = false;
     const auto path = profile / "chmod-legacy-transfers.json";
     if (!std::filesystem::exists(path)) return false;
     if (!std::filesystem::is_regular_file(path) || std::filesystem::file_size(path) > 1024)
@@ -330,10 +465,15 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
             if (!value.is_boolean())
                 throw std::runtime_error("portal_diagnostics must be a boolean");
             portal_diagnostics = value.get<bool>();
+        } else if (name == "experimental_portal") {
+            if (!value.is_boolean())
+                throw std::runtime_error("experimental_portal must be a boolean");
+            experimental_portal = value.get<bool>();
         } else {
             throw std::runtime_error("Unknown Legacy transfer rule: " + name);
         }
     }
+    portal_diagnostics = portal_diagnostics || experimental_portal;
     if (portal_diagnostics) portal_profile = profile;
     return frequency != Frequency::Stock || unhappiness_threshold > 0 ||
            immediate_eligibility || portal_diagnostics;
@@ -351,5 +491,9 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
              hook(dispatcher, 0x84BE1870, inspect_generated_transfers, generate_transfers) &&
              hook(dispatcher, 0x84BE8048, inspect_restored_transfers, restore_transfers) &&
              hook(dispatcher, 0x84BCBFF0, snapshot_legacy_save, save_legacy) &&
-             hook(dispatcher, 0x84BCC168, inspect_legacy_load, load_legacy)));
+             hook(dispatcher, 0x84BCC168, inspect_legacy_load, load_legacy))) &&
+           (!experimental_portal ||
+            (bind(dispatcher, 0x84BF1E90, committed_school) &&
+             bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
+             hook(dispatcher, 0x84BE7C98, finalize_portal_transfers, finalize_transfers)));
 }

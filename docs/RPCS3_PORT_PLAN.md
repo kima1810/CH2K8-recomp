@@ -169,3 +169,13 @@ the source school. The log contains counts. Candidate-only snapshots contain
 roster-relative player and school identities and live under the profile's
 `legacy-portal` directory. The diagnostics leave guest memory and the native
 save contents untouched.
+
+The development-only `experimental_portal` toggle exercises a native
+publication and transfer-finalization path. It claims only records with
+clear listing flags, no commitment and no interest head, then projects the
+original player into that prospect. On transfer finalization the DLL reads
+the native recruiting commitment, checks admission and retires the prospect
+before stock recruit conversion. Unsigned or rejected transfers retain their
+source membership. Native recruiting calendar access, reconciliation of
+scholarship counters, and save recovery still require verification before
+this switch can be used with an ongoing Legacy.
