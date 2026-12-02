@@ -155,4 +155,10 @@ int main(int argc, char** argv) {
     };
     if (legacy_portal::plan_signings(with_stock)[1] != SigningReadiness::NoScholarship)
         return 37;
+    player[0] = 0x12;
+    if (legacy_portal::matches_portal_prospect(new_prospect, player)) return 38;
+    new_prospect[legacy_portal::ProspectFlagsOffset] |= legacy_portal::PortalProspectFlag;
+    if (!legacy_portal::matches_portal_prospect(new_prospect, player)) return 39;
+    player[35] = 0;
+    if (legacy_portal::matches_portal_prospect(new_prospect, player)) return 40;
 }

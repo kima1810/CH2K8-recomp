@@ -29,6 +29,7 @@ PPCFunc* legacy_save_size = nullptr;
 PPCFunc* reconcile_transfers = nullptr;
 PPCFunc* committed_school = nullptr;
 PPCFunc* clear_prospect_interest = nullptr;
+PPCFunc* sign_native_recruits = nullptr;
 std::filesystem::path portal_profile;
 std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
@@ -77,11 +78,63 @@ bool matches_native_window(const uint8_t* base, const legacy_portal::Window& sav
         if (!record.prospect) continue;
         if (*record.prospect >= table.size() / legacy_portal::ProspectSize) return false;
         const auto player = roster + record.player;
-        if (!readable_guest_range(base, player, 8)) return false;
-        const auto row = table.subspan(*record.prospect * legacy_portal::ProspectSize);
-        if (!std::ranges::equal(row.first(8), std::span{base + player, size_t{8}})) return false;
+        constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+        if (!readable_guest_range(base, player, PlayerSize)) return false;
+        const auto row = table.subspan(*record.prospect * legacy_portal::ProspectSize)
+                             .first<legacy_portal::ProspectSize>();
+        if (!legacy_portal::matches_portal_prospect(row,
+                std::span<const uint8_t, PlayerSize>{base + player, PlayerSize}))
+            return false;
     }
     return true;
+}
+
+size_t recover_portal_prospects(const uint8_t* base, legacy_portal::Window& window) {
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+    size_t recovered = 0;
+    for (size_t slot = 0; slot < table.size() / Stride; ++slot) {
+        const auto row = table.subspan(slot * Stride).first<Stride>();
+        if (!(row[legacy_portal::ProspectFlagsOffset] & legacy_portal::PortalProspectFlag))
+            continue;
+        std::optional<uint32_t> match;
+        for (const auto& candidate : window.records()) {
+            const auto player = roster + candidate.player;
+            if (!readable_guest_range(base, player, PlayerSize) ||
+                !legacy_portal::matches_portal_prospect(row,
+                    std::span<const uint8_t, PlayerSize>{base + player, PlayerSize}))
+                continue;
+            if (match) {
+                match.reset();
+                break;
+            }
+            match = candidate.player;
+        }
+        if (match && window.bind(*match, static_cast<uint32_t>(slot))) ++recovered;
+    }
+    return recovered;
+}
+
+void retire_portal_prospect(PPCContext& ctx, uint8_t* base, uint32_t prospect) {
+    auto native = ctx;
+    native.r3.u64 = prospect;
+    clear_prospect_interest(native, base);
+    base[prospect + legacy_portal::ProspectFlagsOffset] = 0;
+    base[prospect + 64] &= 0x7f;
+}
+
+void sign_recruits_without_portal_duplicates(PPCContext& ctx, uint8_t* base) {
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    for (size_t offset = 0; offset < table.size(); offset += Stride) {
+        const auto row = table.subspan(offset).first<Stride>();
+        if (row[legacy_portal::ProspectFlagsOffset] & legacy_portal::PortalProspectFlag)
+            retire_portal_prospect(ctx, base, static_cast<uint32_t>(row.data() - base));
+    }
+    sign_native_recruits(ctx, base);
 }
 
 std::optional<legacy_portal::Window> inspect_portal_candidates(
@@ -165,7 +218,7 @@ void publish_transfer_prospects(uint8_t* base, legacy_portal::Window& window) {
         // Class 3 lets the native commitment logic treat it as recruitable now.
         prospect[65] = (prospect[65] & 0x1f) | (3 << 5);
         prospect[64] &= 0xfe;
-        prospect[45] = 1;
+        prospect[legacy_portal::ProspectFlagsOffset] = 1 | legacy_portal::PortalProspectFlag;
         ++slot;
     }
 }
@@ -242,9 +295,11 @@ void reconcile_portal_transfers(PPCContext& ctx, uint8_t* base) {
                 continue;
             }
             const auto* prospect = table.data() + *found->prospect * Stride;
-            if (!readable_guest_range(base, transfer.player, 8) ||
-                !std::ranges::equal(std::span{prospect, size_t{8}},
-                                    std::span<const uint8_t>{base + transfer.player, 8})) {
+            constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+            if (!readable_guest_range(base, transfer.player, PlayerSize) ||
+                !legacy_portal::matches_portal_prospect(
+                    std::span<const uint8_t, Stride>{prospect, Stride},
+                    std::span<const uint8_t, PlayerSize>{base + transfer.player, PlayerSize})) {
                 keep_stock(transfer);
                 continue;
             }
@@ -277,16 +332,9 @@ void reconcile_portal_transfers(PPCContext& ctx, uint8_t* base) {
         portal_window = {};
     }
     if (retired_count) {
-        const auto original = ctx;
         for (size_t index = 0; index < retired_count; ++index) {
-            const auto prospect = retired[index];
-            ctx = original;
-            ctx.r3.u64 = prospect;
-            clear_prospect_interest(ctx, base);
-            base[prospect + 45] = 0;
-            base[prospect + 64] &= 0x7f;
+            retire_portal_prospect(ctx, base, retired[index]);
         }
-        ctx = original;
         uint32_t native_count = 0;
         for (size_t index = 0; index < written; ++index) {
             const auto& row = rows[index];
@@ -367,14 +415,22 @@ void inspect_legacy_load(PPCContext& ctx, uint8_t* base) {
         const std::lock_guard lock(portal_window_mutex);
         portal_window = {};
     }
-    if (!digest) return;
     try {
-        auto snapshot = legacy_portal::load_snapshot(portal_profile, *digest);
-        if (!snapshot) return;
-        const auto native = inspect_portal_candidates(base, "restore validation", true);
-        if (!native || !matches_native_window(base, *snapshot, *native)) {
+        auto snapshot = digest ? legacy_portal::load_snapshot(portal_profile, *digest)
+                               : std::nullopt;
+        if (!snapshot && !experimental_portal) return;
+        auto native = inspect_portal_candidates(base, "restore validation", true);
+        if (!native) return;
+        if (snapshot && !matches_native_window(base, *snapshot, *native)) {
             REXLOG_WARN("Legacy portal: snapshot does not match restored roster or prospects");
-            return;
+            snapshot.reset();
+        }
+        if (!snapshot) {
+            if (!experimental_portal) return;
+            const auto recovered = recover_portal_prospects(base, *native);
+            if (!recovered) return;
+            REXLOG_INFO("Legacy portal: recovered {} prospect bindings from the save", recovered);
+            snapshot = std::move(native);
         }
         const auto count = snapshot->records().size();
         const std::lock_guard lock(portal_window_mutex);
@@ -508,5 +564,7 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
            (!experimental_portal ||
             (bind(dispatcher, 0x84BF1E90, committed_school) &&
              bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
-             hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers)));
+             hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers) &&
+             hook(dispatcher, 0x84BE1C18, sign_recruits_without_portal_duplicates,
+                  sign_native_recruits)));
 }

@@ -42,13 +42,24 @@ ProspectUse inspect_prospect_slot(std::span<const uint8_t, ProspectSize> prospec
     constexpr uint8_t Listed = 1;
     constexpr uint8_t Retained = 4;
     constexpr uint8_t Committed = 0x80;
-    const auto flags = prospect[45];
-    if ((flags & Retained) || (prospect[64] & Committed) ||
+    const auto flags = prospect[ProspectFlagsOffset];
+    if ((flags & (Retained | PortalProspectFlag)) || (prospect[64] & Committed) ||
         read_half(prospect, 74) != 0xffffu)
         return ProspectUse::Linked;
     if (flags & Listed) return ProspectUse::Open;
     if (flags != 0) return ProspectUse::Unknown;
     return ProspectUse::Unclaimed;
+}
+
+bool matches_portal_prospect(std::span<const uint8_t, ProspectSize> prospect,
+                             std::span<const uint8_t, PlayerProfileSize> player) {
+    if (!(prospect[ProspectFlagsOffset] & PortalProspectFlag)) return false;
+    const auto position = (prospect[64] >> 4) & 7;
+    const auto height = prospect[67] & 0x7f;
+    const auto hometown = (read_half(prospect, 70) >> 3) & 0x3ff;
+    return position == player[43] && height == player[42] &&
+           hometown == read_half(player, 34) &&
+           std::ranges::equal(prospect.first<8>(), player.first<8>());
 }
 
 bool project_prospect(std::span<uint8_t, ProspectSize> prospect,

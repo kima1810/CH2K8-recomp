@@ -22,7 +22,7 @@ foreach(match_rule_target IN ITEMS
         sub_84A06F98 sub_84B84208 sub_848AAC20 sub_84D54950 sub_84CF4750 sub_84D0BFD0
         sub_84D02E40 sub_84D004E8 sub_84BE1870 sub_84BE8048
         sub_84BCBF40 sub_84BCBFF0 sub_84BCC168
-        sub_84BF1E90 sub_84BF07C0 sub_84BE7BC8)
+        sub_84BF1E90 sub_84BF07C0 sub_84BE7BC8 sub_84BE1C18)
     file(STRINGS "${SCOREBUG_LINK_MAP}" match_rule_symbol
         REGEX "^ +[0-9A-Fa-f]+:[0-9A-Fa-f]+ +${match_rule_target} +")
     if(NOT match_rule_symbol)

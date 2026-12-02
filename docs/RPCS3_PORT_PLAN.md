@@ -180,3 +180,13 @@ accounting and membership callbacks then consume the same prepared queue.
 Unsigned or rejected transfers retain their source membership. Native
 recruiting calendar access, the resulting scholarship balances, and save
 recovery still require gameplay verification.
+
+Experimental prospects also carry bit 7 of the Xbox prospect flag byte at
+`+45`. The relevant Xbox listing and retention accessors test low bits,
+and the observed stock writers for those bits preserve the upper bits.
+With the experimental DLL enabled, a missing snapshot can be reconstructed
+when a marked record uniquely matches a player in the restored transfer
+queue by name words, position, height and hometown. A marked record left
+unresolved is retired before ordinary signing can allocate a duplicate
+player. The marker's persistence across native saves and the results when
+the DLL is disabled still need verification.
