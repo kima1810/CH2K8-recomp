@@ -62,6 +62,15 @@ bool matches_portal_prospect(std::span<const uint8_t, ProspectSize> prospect,
            std::ranges::equal(prospect.first<8>(), player.first<8>());
 }
 
+std::u16string_view transfer_class_label(uint32_t player_class, bool redshirt, bool in_portal) {
+    constexpr std::u16string_view Labels[] = {u"TR FR", u"TR SO", u"TR JR", u"TR SR"};
+    constexpr std::u16string_view RedshirtLabels[] = {
+        u"TR FR (RS)", u"TR SO (RS)", u"TR JR (RS)", u"TR SR (RS)"};
+    if (player_class < 4 || player_class > 7) return {};
+    const auto label = (redshirt ? RedshirtLabels : Labels)[player_class - 4];
+    return in_portal ? label : label.substr(3);
+}
+
 bool project_prospect(std::span<uint8_t, ProspectSize> prospect,
                       std::span<const uint8_t, PlayerProfileSize> player) {
     const uint32_t position = player[43];

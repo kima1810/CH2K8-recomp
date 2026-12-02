@@ -161,4 +161,10 @@ int main(int argc, char** argv) {
     if (!legacy_portal::matches_portal_prospect(new_prospect, player)) return 39;
     player[35] = 0;
     if (legacy_portal::matches_portal_prospect(new_prospect, player)) return 40;
+    if (legacy_portal::transfer_class_label(6, false) != u"TR JR" ||
+        legacy_portal::transfer_class_label(5, true) != u"TR SO (RS)" ||
+        legacy_portal::transfer_class_label(6, false, false) != u"JR" ||
+        legacy_portal::transfer_class_label(5, true, false) != u"SO (RS)" ||
+        !legacy_portal::transfer_class_label(3, false).empty())
+        return 41;
 }

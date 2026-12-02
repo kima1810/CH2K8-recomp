@@ -8,6 +8,7 @@
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <rex/logging.h>
+#include <rex/runtime.h>
 #include <stdexcept>
 
 namespace {
@@ -34,10 +35,14 @@ PPCFunc* advance_offseason_screen = nullptr;
 PPCFunc* recruiting_dates_closed = nullptr;
 PPCFunc* school_at_index = nullptr;
 PPCFunc* count_schools = nullptr;
+PPCFunc* recruit_class_text = nullptr;
+PPCFunc* recruit_list_class_text = nullptr;
+PPCFunc* make_portal_string = nullptr;
 std::filesystem::path portal_profile;
 std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
 bool portal_screen_opened = false;
+uint32_t portal_class_strings = 0;
 constexpr uint32_t RosterBasePointer = 0x84F993FC;
 constexpr uint32_t Queue = 0x85C879A0;
 constexpr uint32_t Count = 0x85C88C6C;
@@ -67,6 +72,70 @@ std::span<const uint8_t> prospect_table(const uint8_t* base, uint32_t roster) {
     const auto size = count * legacy_portal::ProspectSize;
     if (!count || count > MaxProspects || !readable_guest_range(base, array, size)) return {};
     return {base + array, size};
+}
+
+bool show_transfer_class(PPCContext& ctx, uint8_t* base) {
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    if (table.empty() || !ctx.r4.u32) return false;
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    const auto offset = ctx.r4.u32 - static_cast<uint32_t>(table.data() - base);
+    if (offset >= table.size() || offset % Stride) return false;
+    const auto row = table.subspan(offset).first<Stride>();
+    // Committing sets the stock commitment bit. Use the regular native label
+    // from that point, and leave the original college player's class untouched.
+    if (!(row[legacy_portal::ProspectFlagsOffset] & legacy_portal::PortalProspectFlag))
+        return false;
+
+    uint32_t text = 0;
+    {
+        const std::lock_guard lock(portal_window_mutex);
+        const auto* candidate = portal_window.lookup(offset / Stride);
+        if (!candidate) return false;
+        const bool in_portal = !(row[64] & 0x80) && !candidate->destination && !candidate->signed_player;
+        const auto player = roster + candidate->player;
+        constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+        if (!readable_guest_range(base, player, PlayerSize) ||
+            !legacy_portal::matches_portal_prospect(row,
+                std::span<const uint8_t, PlayerSize>{base + player, PlayerSize}))
+            return false;
+        const auto packed = scorebug::read_word(base, player + 132);
+        const auto player_class = (packed >> 17) & 0xf;
+        const bool redshirt = ((packed >> 15) & 3) == 1;
+        if (legacy_portal::transfer_class_label(player_class, redshirt).empty()) return false;
+        constexpr uint32_t LabelSize = 24;
+        if (!portal_class_strings) {
+            auto* runtime = rex::Runtime::instance();
+            if (!runtime || !runtime->memory()) return false;
+            portal_class_strings = runtime->memory()->SystemHeapAlloc(16 * LabelSize);
+            if (!portal_class_strings) return false;
+            std::memset(base + portal_class_strings, 0, 16 * LabelSize);
+            for (uint32_t index = 0; index < 16; ++index) {
+                auto* target = base + portal_class_strings + index * LabelSize;
+                for (auto ch : legacy_portal::transfer_class_label(
+                         4 + index % 4, (index & 4) != 0, index < 8)) {
+                    const auto word = std::byteswap(static_cast<uint16_t>(ch));
+                    std::memcpy(target, &word, sizeof(word));
+                    target += sizeof(word);
+                }
+            }
+        }
+        text = portal_class_strings +
+               (player_class - 4 + (redshirt ? 4 : 0) + (in_portal ? 0 : 8)) * LabelSize;
+    }
+    const auto output = ctx.r3.u64;
+    ctx.r4.u64 = text;
+    make_portal_string(ctx, base);
+    ctx.r3.u64 = output;
+    return true;
+}
+
+void transfer_card_class(PPCContext& ctx, uint8_t* base) {
+    if (!show_transfer_class(ctx, base)) recruit_class_text(ctx, base);
+}
+
+void transfer_list_class(PPCContext& ctx, uint8_t* base) {
+    if (!show_transfer_class(ctx, base)) recruit_list_class_text(ctx, base);
 }
 
 bool matches_native_window(const uint8_t* base, const legacy_portal::Window& saved,
@@ -593,6 +662,7 @@ bool scorebug::load_transfer_rules(const std::filesystem::path& profile) {
     immediate_eligibility = false;
     portal_diagnostics = false;
     experimental_portal = false;
+    portal_class_strings = 0;
     const auto path = profile / "chmod-legacy-transfers.json";
     if (!std::filesystem::exists(path)) return false;
     if (!std::filesystem::is_regular_file(path) || std::filesystem::file_size(path) > 1024)
@@ -658,6 +728,9 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
              bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
              bind(dispatcher, 0x84743D98, school_at_index) &&
              bind(dispatcher, 0x84743D00, count_schools) &&
+             bind(dispatcher, 0x848635D8, make_portal_string) &&
+             hook(dispatcher, 0x84C8AE90, transfer_card_class, recruit_class_text) &&
+             hook(dispatcher, 0x84C8B8E8, transfer_list_class, recruit_list_class_text) &&
              hook(dispatcher, 0x84BD5EF0, portal_offer_calendar, recruiting_dates_closed) &&
              hook(dispatcher, 0x84BE7BC8, reconcile_portal_transfers, reconcile_transfers) &&
              hook(dispatcher, 0x84BE1C18, sign_recruits_without_portal_duplicates,

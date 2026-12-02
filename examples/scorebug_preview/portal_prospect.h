@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace legacy_portal {
 
@@ -17,6 +18,7 @@ enum class ProspectUse { Open, Linked, Unclaimed, Unknown };
 ProspectUse inspect_prospect_slot(std::span<const uint8_t, ProspectSize> prospect);
 bool matches_portal_prospect(std::span<const uint8_t, ProspectSize> prospect,
                              std::span<const uint8_t, PlayerProfileSize> player);
+std::u16string_view transfer_class_label(uint32_t player_class, bool redshirt, bool in_portal = true);
 
 // Overlay the college player's verified Xbox fields onto a native prospect
 // slot. The caller owns slot creation, recruiting flags and lifetime.

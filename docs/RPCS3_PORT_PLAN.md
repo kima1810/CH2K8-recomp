@@ -207,3 +207,10 @@ reconciliation, the prototype reads actual scholarship offers from the
 prospect's interest list and uses the highest-scoring offer that passes the
 roster check. The simultaneous signing pass still applies destination
 capacity across the batch.
+
+The experimental recruiting list and prospect card show the original
+college class with a transfer prefix, for example `TR JR` or `TR SO (RS)`.
+When the prospect commits, the same views show the regular class label,
+such as `JR`. The change is in the two class-text providers. It leaves the
+native prospect eligibility class and the original player's class fields
+as they were.
