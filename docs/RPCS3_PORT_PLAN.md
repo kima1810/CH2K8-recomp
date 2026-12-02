@@ -199,3 +199,11 @@ entries use their stock descriptors. Confirm that the recruiting screen
 initializes for the active user team, allows scholarship actions at that
 calendar point, and returns to the next offseason step before enabling this
 for general play.
+
+For a bound transfer during this window, the scholarship action can pass
+the calendar check at `84BF3914`. The stock task checks still apply, and the
+source school remains excluded. If the player has no native commitment at
+reconciliation, the prototype reads actual scholarship offers from the
+prospect's interest list and uses the highest-scoring offer that passes the
+roster check. The simultaneous signing pass still applies destination
+capacity across the batch.
