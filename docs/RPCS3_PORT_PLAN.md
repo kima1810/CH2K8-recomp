@@ -208,6 +208,13 @@ prospect's interest list and uses the highest-scoring offer that passes the
 roster check. The simultaneous signing pass still applies destination
 capacity across the batch.
 
+The experimental CPU can make offers after the stock destination scorer
+identifies a fit. The DLL skips user-controlled schools and candidates
+without a bound prospect, checks capacity across its offers, and records
+the offer in the native recruiting interest list. The CPU entry competes
+with user offers during the same reconciliation step. An existing
+scholarship offer does not receive a second award of interest points.
+
 The experimental recruiting list and prospect card show the original
 college class with a transfer prefix, for example `TR JR` or `TR SO (RS)`.
 When the prospect commits, the same views show the regular class label,

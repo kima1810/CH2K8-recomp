@@ -39,6 +39,10 @@ PPCFunc* count_schools = nullptr;
 PPCFunc* recruit_class_text = nullptr;
 PPCFunc* recruit_list_class_text = nullptr;
 PPCFunc* make_portal_string = nullptr;
+PPCFunc* score_transfer_schools = nullptr;
+PPCFunc* user_school_index = nullptr;
+PPCFunc* add_recruit_interest = nullptr;
+PPCFunc* find_recruit_interest = nullptr;
 std::filesystem::path portal_profile;
 std::mutex portal_window_mutex;
 legacy_portal::Window portal_window;
@@ -51,6 +55,9 @@ constexpr uint32_t RosterBasePointer = 0x84F993FC;
 constexpr uint32_t Queue = 0x85C879A0;
 constexpr uint32_t Count = 0x85C88C6C;
 constexpr uint32_t RowSize = 12;
+constexpr uint32_t InterestPool = 0x85C8C308;
+constexpr uint32_t InterestNodeSize = 8;
+constexpr uint32_t InterestNodeCount = 16000;
 
 bool readable_guest_range(const uint8_t* base, uint32_t address, size_t size) {
     if (!address || uint64_t{address} + size > (uint64_t{1} << 32)) return false;
@@ -256,12 +263,9 @@ void portal_offer_calendar(PPCContext& ctx, uint8_t* base) {
 
 uint32_t best_portal_offer(const PPCContext& ctx, uint8_t* base, const uint8_t* prospect,
                            uint32_t player, uint32_t source) {
-    constexpr uint32_t InterestPool = 0x85C8C308;
-    constexpr uint32_t NodeSize = 8;
-    constexpr uint32_t NodeCount = 16000;
     constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
     if (!readable_guest_range(base, source, SchoolSize) ||
-        !readable_guest_range(base, InterestPool, NodeSize * NodeCount))
+        !readable_guest_range(base, InterestPool, InterestNodeSize * InterestNodeCount))
         return 0;
     auto native = ctx;
     count_schools(native, base);
@@ -273,8 +277,8 @@ uint32_t best_portal_offer(const PPCContext& ctx, uint8_t* base, const uint8_t* 
     uint32_t node = read_half(prospect + 74);
     int best_score = -1;
     uint32_t best_school = 0;
-    for (uint32_t visited = 0; node < NodeCount && visited < school_count; ++visited) {
-        const auto* record = base + InterestPool + node * NodeSize;
+    for (uint32_t visited = 0; node < InterestNodeCount && visited < school_count; ++visited) {
+        const auto* record = base + InterestPool + node * InterestNodeSize;
         const auto school_index = read_half(record);
         const auto score = std::bit_cast<int16_t>(read_half(record + 4));
         if (record[7] && school_index < school_count && score > best_score) {
@@ -294,6 +298,82 @@ uint32_t best_portal_offer(const PPCContext& ctx, uint8_t* base, const uint8_t* 
         node = read_half(record + 2);
     }
     return best_school;
+}
+
+void offer_cpu_scholarships(PPCContext& ctx, uint8_t* base) {
+    score_transfer_schools(ctx, base);
+
+    auto native = ctx;
+    count_schools(native, base);
+    const auto school_count = native.r3.u32;
+    if (!school_count || school_count >= 32767) return;
+    const auto count = scorebug::read_word(base, Count);
+    if (count > legacy_portal::Window::Capacity ||
+        !readable_guest_range(base, InterestPool, InterestNodeSize * InterestNodeCount))
+        return;
+    const auto roster = scorebug::read_word(base, RosterBasePointer);
+    const auto table = prospect_table(base, roster);
+    constexpr auto SchoolSize = legacy_portal::SchoolSigningFieldsSize;
+    constexpr auto PlayerSize = legacy_portal::PlayerProfileSize;
+    constexpr auto Stride = legacy_portal::ProspectSize;
+    size_t offers = 0;
+    std::array<uint32_t, legacy_portal::Window::Capacity> offered_schools{};
+    const std::lock_guard lock(portal_window_mutex);
+    const auto& candidates = portal_window.records();
+    for (uint32_t index = 0; index < count; ++index) {
+        const auto row = Queue + index * RowSize;
+        const auto player = scorebug::read_word(base, row);
+        const auto source = scorebug::read_word(base, row + 4);
+        const auto destination = scorebug::read_word(base, row + 8);
+        const auto match = std::ranges::find(candidates, player - roster, &legacy_portal::Candidate::player);
+        if (match == candidates.end() || !match->prospect || match->source != source - roster ||
+            *match->prospect >= table.size() / Stride ||
+            !readable_guest_range(base, player, PlayerSize) ||
+            !readable_guest_range(base, source, SchoolSize) ||
+            !readable_guest_range(base, destination, SchoolSize))
+            continue;
+        const auto prospect = table.subspan(*match->prospect * Stride).first<Stride>();
+        if (!legacy_portal::matches_portal_prospect(prospect,
+                std::span<const uint8_t, PlayerSize>{base + player, PlayerSize}) ||
+            (prospect[64] & 0x80))
+            continue;
+        const auto offered = std::span{offered_schools}.first(offers);
+        const auto reservations = std::ranges::count(offered, destination);
+        if (legacy_portal::check_signing(player,
+                legacy_portal::SchoolSigningFields{base + source, SchoolSize},
+                legacy_portal::SchoolSigningFields{base + destination, SchoolSize},
+                static_cast<unsigned>(reservations)) != legacy_portal::SigningReadiness::Ready)
+            continue;
+        native = ctx;
+        native.r3.u64 = destination;
+        user_school_index(native, base);
+        if (native.r3.s32 >= 0) continue;
+
+        const auto school_index = (uint32_t{base[destination + 350]} << 8) | base[destination + 351];
+        if (school_index >= school_count) continue;
+        const auto prospect_address = static_cast<uint32_t>(prospect.data() - base);
+        native = ctx;
+        native.r3.u64 = prospect_address;
+        native.r4.u64 = destination;
+        find_recruit_interest(native, base);
+        auto node = native.r3.u32;
+        if (node >= InterestNodeCount || !base[InterestPool + node * InterestNodeSize + 7]) {
+            native = ctx;
+            native.r3.u64 = prospect_address;
+            native.r4.u64 = school_index;
+            native.r5.u64 = 40; // Stock scholarship task's interest points.
+            add_recruit_interest(native, base);
+            native = ctx;
+            native.r3.u64 = prospect_address;
+            native.r4.u64 = destination;
+            find_recruit_interest(native, base);
+            node = native.r3.u32;
+            if (node >= InterestNodeCount) continue;
+            base[InterestPool + node * InterestNodeSize + 7] = 1;
+        }
+        offered_schools[offers++] = destination;
+    }
+    if (offers) REXLOG_INFO("Legacy portal: {} CPU scholarship offers", offers);
 }
 
 std::optional<legacy_portal::Window> inspect_portal_candidates(
@@ -764,6 +844,10 @@ bool scorebug::bind_transfer_rules(rex::runtime::FunctionDispatcher& dispatcher)
              bind(dispatcher, 0x84BF07C0, clear_prospect_interest) &&
              bind(dispatcher, 0x84743D98, school_at_index) &&
              bind(dispatcher, 0x84743D00, count_schools) &&
+             bind(dispatcher, 0x84BD6F68, user_school_index) &&
+             bind(dispatcher, 0x84BF0580, add_recruit_interest) &&
+             bind(dispatcher, 0x84BEFB00, find_recruit_interest) &&
+             hook(dispatcher, 0x84BE8108, offer_cpu_scholarships, score_transfer_schools) &&
              bind(dispatcher, 0x848635D8, make_portal_string) &&
              hook(dispatcher, 0x84C8AE90, transfer_card_class, recruit_class_text) &&
              hook(dispatcher, 0x84C8B8E8, transfer_list_class, recruit_list_class_text) &&
