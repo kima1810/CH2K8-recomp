@@ -100,12 +100,29 @@ queue capacity and serializer unchanged.
 
 ### Recruiting and signing handoff
 
+Read-only pointer scans in the retail Xbox image locate the stock offseason
+callbacks in the table at `8551C0EC`. Use the dispatcher to establish which
+entries run on a calendar advance and which gate a screen.
+
+| Table slot | Callback | Portal implication |
+| --- | --- | --- |
+| `8551C0F8` | `84BE1870`, generate outgoing transfers | Candidate identities become available here. |
+| `8551C284` | `84BE8108`, score stock destinations | Portal-controlled rows need to retain their recruiting decisions through this phase. |
+| `8551C2AC`, `8551C2D0`, `8551C2F4`, `8551C318` | `84BE1788`, transfer screen condition | Calls `84C5E988`, then checks the native transfer-enable field. These entries alone do not establish a playable recruiting window. |
+| `8551C338` | `84BE7BC8`, school counters | The existing queue affects scholarship-related counters before the final membership callbacks. |
+| `8551C374` | `84BE1A60`, roster cleanup | Account for player lifetime before calling the native membership finalizer. |
+| `8551C380` | `84BE7C98`, transfer finalization | This native step precedes ordinary recruit conversion in the callback table. |
+| `8551C38C` | `84BE1C18`, ordinary signing and roster fill | A committed portal prospect must resolve to its original player before this allocates a new player. |
+
 - `84BDB6E8` calls `84D021A0` to prepare the prospect table. The latter
   initializes the recruiting pools at `84BF0648`, walks existing prospect
   records through `84844820`, and generates individual records through
   `84D01B50`. `84BF07C0` recycles interest nodes for an existing record and
-  must be accounted for if a slot is reused. Prospect table consumers read
-  the header count and fixed 216-byte stride.
+  must be accounted for if a slot is reused. This pass retains and advances
+  certain existing underclass prospects before generating replacement rows.
+  That branch is evidence that an array slot by itself is insufficient for
+  identifying a reusable recruit. Prospect table consumers read the header
+  count and fixed 216-byte stride.
 - The DLL can project an existing Xbox player's name, hometown, position,
   height, and mapped ratings into a prepared prospect record. This uses
   the Xbox prospect-to-player conversion at `84D01130` and rating writes
