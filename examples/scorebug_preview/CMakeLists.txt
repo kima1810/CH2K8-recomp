@@ -48,4 +48,4 @@ target_compile_features(scorebug_preview PRIVATE cxx_std_23)
 target_compile_definitions(scorebug_preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
     SCOREBUG_EXECUTABLE_SHA256="${SCOREBUG_EXECUTABLE_SHA256}")
 target_link_libraries(scorebug_preview PRIVATE rex::runtime minhook bcrypt)
-set_target_properties(scorebug_preview PROPERTIES OUTPUT_NAME "scorebug-preview")
+set_target_properties(scorebug_preview PROPERTIES OUTPUT_NAME "ch2k8-gameplay-mods")

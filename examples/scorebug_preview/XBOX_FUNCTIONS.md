@@ -2,7 +2,7 @@
 
 This report covers every retail Xbox guest function the DLL binds or hooks. Addresses are specific to the supported ZMO-beta1 executable. Hooks replace dispatcher entries while retaining a callable original. Bindings resolve existing guest functions for direct calls. The identifiers are names used in this project and describe the observed role or the DLL callback.
 
-- Bundled DLL SHA-256: 87436DD07CA0479920FA44F192C69A84C0910890F764FE7F15884EAC5437A145
+- Bundled ch2k8-gameplay-mods.dll SHA-256: 6C1F933904F8A6A9D65398B70E7B90CB2341DECED5A50EA63A8AFF25106A83A2
 - Target executable SHA-256: F326DE76D60FD778F730B72CF6E2149FADCD833AA09B4A2D0BE54583DDA134DE
 
 Build and launch instructions are in the [DLL README](README.md). The [RPCS3 port plan](../../docs/RPCS3_PORT_PLAN.md#xbox-transfer-pipeline) includes additional Xbox functions discovered during research, including unhooked offseason callbacks, prospect generation, player-pool and save routines. The [scorebug findings](../../docs/findings/2026-11-19-scorebug-elements.md) and the match-rule findings linked in the README record the corresponding rendering and gameplay evidence.

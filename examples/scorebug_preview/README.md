@@ -1,6 +1,6 @@
-# Scorebug DLL
+# CH2K8 gameplay mods DLL
 
-The [Xbox function inventory](XBOX_FUNCTIONS.md) lists the guest hooks and calls and records compatibility and checksums for the bundled DLL.
+The [Xbox function inventory](XBOX_FUNCTIONS.md) lists the guest hooks and calls and records compatibility and checksums for the bundled `ch2k8-gameplay-mods.dll`.
 
 The ESPN and USA Sports scorebugs use two pieces. The CHMOD ABI 2 DLL applies in-memory hooks to the tested ZMO-beta1 runtime, and the generated asset overlay supplies the two converted scenes. The game executable and original asset root stay untouched.
 
