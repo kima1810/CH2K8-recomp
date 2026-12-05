@@ -1,5 +1,7 @@
 # Scorebug DLL
 
+The [Xbox function inventory](XBOX_FUNCTIONS.md) lists the guest hooks and calls and records compatibility and checksums for the bundled DLL.
+
 The ESPN and USA Sports scorebugs use two pieces. The CHMOD ABI 2 DLL applies in-memory hooks to the tested ZMO-beta1 runtime, and the generated asset overlay supplies the two converted scenes. The game executable and original asset root stay untouched.
 
 Build against the ReXGlue SDK and generated headers used for the target runtime. The DLL is bound to the SHA-256 of that exact executable because the hooks use the retail guest function addresses and layout.
