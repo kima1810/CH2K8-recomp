@@ -3,7 +3,7 @@
 The shared DLL owns live game behavior. Loose mod packs supply artwork, layouts,
 and settings. The current starting point is the Windows x64 ABI 2
 [scorebug provider](../examples/scorebug_preview/scorebug_preview.cpp), built as
-`scorebug-preview.dll`. Add feature modules to that target while the shared
+`ch2k8-gameplay-mods.dll`. Add feature modules to that target while the shared
 provider evolves. Keep the vanilla executable and asset installation read-only.
 See the [modding policy](MODDING_POLICY.md).
 
@@ -69,7 +69,7 @@ cmake -S examples/scorebug_preview -B out/scorebug-dll -G Ninja `
   "-DSCOREBUG_EXECUTABLE=$cleanExe" `
   "-DSCOREBUG_GENERATED_DIR=$generatedHeaders"
 cmake --build out/scorebug-dll --target scorebug_preview
-$providerDll = (Resolve-Path out/scorebug-dll/scorebug-preview.dll).Path
+$providerDll = (Resolve-Path out/scorebug-dll/ch2k8-gameplay-mods.dll).Path
 ```
 
 The CMake target embeds the clean executable hash. For the current scorebug
