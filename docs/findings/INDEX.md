@@ -4,6 +4,7 @@
 - [2026-11-17 End-of-half switch table](2026-11-17-end-of-half-switch.md): a Quick Game closed silently at the end of the first half on the one-case `bctr` switch at `84C67838`; its 12-entry table is read from the XEX and listed, and a played game now reaches the buzzer and the menus.
 - [2026-11-10 End-of-game screen callback](2026-11-10-end-of-game-menu-callback.md): the Quick Play buzzer crash target is `84C945E8`, an event-1 callback of `SlideOnNav_PauseMenu_EndOfGameBase`; it and one structurally verified sibling (`LegacyMainMenu`) are registered.
 - [2026-11-11 Modloader integration](2026-11-11-ravensfan-modloader-integration.md) records the option-item adapter changes and Legacy SDK candidates.
+- [2026-11-18 Legacy settings persistence](2026-11-18-legacy-settings-persistence.md): a Legacy save keeps its own Injuries setting (`Legacy1.FXG` byte `0x1B`); `Settings.STG` is not touched, and a no-change control save accounts for every other changed byte.
 - [2026-11-10 Menu screen system](2026-11-10-menu-screen-system.md) covers navigation, layouts, bindings, options and page transitions.
 - [2026-11-10 Legacy mode internals](2026-11-10-legacy-mode-internals.md) covers coach slots, recruiting, prestige, development and conference swaps.
 - [2026-11-04 Settings menu getter](2026-11-04-settings-menu-getter.md) records the original getter missing from indirect dispatch.
