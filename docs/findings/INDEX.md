@@ -6,6 +6,7 @@
 - [2026-11-11 Modloader integration](2026-11-11-ravensfan-modloader-integration.md) records the option-item adapter changes and Legacy SDK candidates.
 - [2026-11-10 Menu screen system](2026-11-10-menu-screen-system.md) covers navigation, layouts, bindings, options and page transitions.
 - [2026-11-10 Legacy mode internals](2026-11-10-legacy-mode-internals.md) covers coach slots, recruiting, prestige, development and conference swaps.
+- [Legacy internals: prestige, recruiting, CPU targeting, roster format](legacy-recruiting-prestige-and-roster-internals.md): prestige window and its season-start shift, the interest path (`sub_84BF0B50` -> `sub_84BF0580`, argument order corrected), distance in miles, the CPU ranking value `sub_84BF51F8` and its weights by conference type, the recruit-point pool, the shot-clock reset when the offense keeps the ball, 360 vs PS3 player rows (316 vs 308 bytes, the weight word at `+156`), and signings read from the rosters across the rollover.
 - [2026-11-04 Settings menu getter](2026-11-04-settings-menu-getter.md) records the original getter missing from indirect dispatch.
 - [2026-11-10 Archive input validation](2026-11-10-archive-input-validation.md) records extraction path checks and decoder validation.
 
