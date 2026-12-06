@@ -1,5 +1,6 @@
 # Findings index
 
+- [2026-12-02 "College Hoops Tonight" getter](2026-12-02-tv-show-getter.md): answering YES to the Legacy TV-show prompt fataled on unregistered `84BABCB0`, the second of three `{fn, 1, 1}` getter records (`li r3,0/1/2`); it and the identical third entry are registered, and YES now plays the show and returns to the schedule.
 - [2026-11-04 Settings menu getter](2026-11-04-settings-menu-getter.md): backing out of changed settings and changing half length fatal on unregistered `84CA8998` and `84CA8B60`; both four-instruction getters are registered.
 - [2026-11-17 End-of-half switch table](2026-11-17-end-of-half-switch.md): a Quick Game closed silently at the end of the first half on the one-case `bctr` switch at `84C67838`; its 12-entry table is read from the XEX and listed, and a played game now reaches the buzzer and the menus.
 - [2026-11-10 End-of-game screen callback](2026-11-10-end-of-game-menu-callback.md): the Quick Play buzzer crash target is `84C945E8`, an event-1 callback of `SlideOnNav_PauseMenu_EndOfGameBase`; it and one structurally verified sibling (`LegacyMainMenu`) are registered.
