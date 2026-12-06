@@ -30,6 +30,25 @@ def test_dds_round_trip_and_edit():
     assert export_dds(changed) == bytes(edit)
 
 
+def test_plain_8bit_round_trip_and_replacement_refused():
+    data = bytearray(0x3000)
+    struct.pack_into('>iI', data, 0x6C, 0x1000-0x6C+1, 0x2000)
+    struct.pack_into('>6I', data, 0x94, 0x80400002, 2|64, 31|(31<<13), 0, 0, 1<<9)  # k_8, tiled, 8in16
+    data[0x1000:] = bytes(range(256))*32
+    original = bytes(data)
+    dds = export_dds(original)
+    assert len(dds) == 128 + 32*32 and dds[84:88] == bytes(4)
+    assert apply_dds(original, dds) == original
+    edit = bytearray(dds)
+    edit[128] ^= 0xFF
+    assert export_dds(apply_dds(original, edit)) == bytes(edit)
+    info = __import__('xbox_texture').describe(original)
+    assert validate_dds(dds, info) == (32, 32, 1)
+    struct.pack_into('<I', edit, 88, 16)
+    with pytest.raises(ValueError, match='not replaced yet'):
+        validate_dds(bytes(edit), info)
+
+
 def test_reject_resize_and_truncation():
     original = texture()
     dds = bytearray(export_dds(original))
