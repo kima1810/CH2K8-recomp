@@ -111,3 +111,14 @@
 # b ending the prior function; zero padding follows. Structurally verified
 # sibling, not runtime-observed.
 0x84C6E378 = { size = 4 }
+
+# [CONFIRMED] Legacy: answering YES to "Watch 2K Sports College Hoops
+# Tonight?" fatals on unregistered 84BABCB0 (LR 84D1C2A0, the indirect getter
+# call in the type-1 case of the dispatch switch there). It is the second of
+# three stride-12 records {fn, 1, 1} at .data 855FDE44 / 855FDE50 / 855FDE5C
+# whose getters are li r3,0 / li r3,1 / li r3,2, each then b 84C11620. The
+# first (84BABCA8) was already registered. With 84BABCB0 listed, YES plays the
+# whole show and returns to the schedule. 84BABCB8 is the structurally
+# identical third entry, not runtime-observed. 8 bytes each.
+0x84BABCB0 = { size = 8 }
+0x84BABCB8 = { size = 8 }
