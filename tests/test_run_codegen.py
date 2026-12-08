@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_codegen
+from boot_demo_codegen import PATCHES, prepare_directory as prepare_boot_demo
 
 
 @pytest.mark.parametrize("changed,returncode", [(False, 0), (True, 0), (False, 1)])
@@ -47,8 +48,27 @@ def test_sdk_rewrite_is_corrected_before_comparing_final_output(tmp_path, monkey
         source.write_text(correct.replace("int64_t", "int32_t") + ("// new body\n" if body_changed else ""))
         return SimpleNamespace(returncode=0)
 
+    monkeypatch.setattr(run_codegen, "prepare_boot_demo", lambda generated: 0)
     monkeypatch.setattr(run_codegen.subprocess, "run", fake_codegen)
     assert run_codegen.run_codegen(Path("rexglue.exe"), manifest, generated) == 0
     assert "int32_t" not in source.read_text()
     assert (source.stat().st_mtime_ns != before) is body_changed
     assert ("// new body" in source.read_text()) is body_changed
+
+
+def test_boot_demo_patch_is_scoped_idempotent_and_fails_closed(tmp_path):
+    files = {}
+    for index, (name, replacements) in enumerate(PATCHES.items()):
+        path = tmp_path / f"ch2k8_recomp.{index}.cpp"
+        source = "\n".join((f"DEFINE_REX_FUNC({name}) {{",
+                            *(old for old, _ in replacements), "}\n"))
+        path.write_text(source)
+        files[name] = (path, source)
+    assert prepare_boot_demo(tmp_path) == len(PATCHES)
+    assert prepare_boot_demo(tmp_path) == 0
+    for name, (path, _) in files.items():
+        assert all(new in path.read_text() for _, new in PATCHES[name])
+    selector, source = files["sub_84BFDBD0"]
+    selector.write_text(source.replace("0x84BFDC04", "0x84BFDC08"))
+    with pytest.raises(ValueError, match="patch site changed"):
+        prepare_boot_demo(tmp_path)

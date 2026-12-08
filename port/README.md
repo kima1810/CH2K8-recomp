@@ -122,22 +122,31 @@ handling. Vulkan is unchanged by this shader optimization. The
 records byte-identical EDRAM checks and a controlled 27% reduction in the leading
 draw's GPU time, not a displayed-FPS claim.
 
-For autonomous GPU comparisons, run `tools/benchmark_gpu_path.ps1 -Profile vulkan-fsi`
-from PowerShell. It stops its own game after 210 seconds and records native
-images, guest submission cadence, CPU samples and optional local AMD telemetry.
+For autonomous GPU comparisons, run `tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent`
+from PowerShell. It boots into the held North Carolina at Duke tipoff and
+records native images, guest submission cadence, CPU samples and D3D12 process
+video-memory usage. The default run limit is 55 seconds.
 Other profiles include `d3d12-rov`, `d3d12-rtv`, `vulkan-fbo` and explicit
 `-batched` experiments; `-ValidateOnly` emits arguments without launching.
 Use `-Visible` for normal windowed performance measurements; hidden runs are
 marked separately. `-PresentStats` enables opt-in stage timings, summarized by
 `tools/summarize_present_stats.py`. These nested timings are not additive FPS.
-Summarize with `tools/summarize_gpu_run.py RUN_DIRECTORY`. These demos do not
-lock matchup/camera state. See the [GPU backend finding](../docs/findings/2026-11-01-gpu-backend-investigation.md)
-for measured results and native-renderer limits.
+On D3D12, `-GpuStats` also records shared-buffer upload bytes and copy counts
+by request source. `-SharedUploadReuse off|on|coalesced|index` selects the independently
+testable upload policies. `-SharedUploadReuse index-compare` alternates the
+reference and index-only policies within a single held tipoff and reports
+sampled upload time, index copy counts and readbacks for each mode.
+Summarize with `tools/summarize_gpu_run.py RUN_DIRECTORY`. The report uses the
+verified tipoff window when available. See the [fixed demo benchmark](../docs/findings/2026-12-02-fixed-boot-demo-benchmark.md)
+for reproduction commands and comparison limits.
 
 Open `Launch CH2K8.cmd` in the repository root for renderer, resolution,
 refresh rate, window mode and extracted game-folder controls. Automatic D3D12
-uses native render targets with bounded ownership extents and synchronous
-pipeline creation. Accurate Xbox blending retains ROV for compatibility.
+uses native render targets with bounded ownership extents, synchronous pipeline
+creation, the empty ownership-transfer shortcut, direct gamma resolves
+for supported layouts, and guarded texture-fetch specialization. It
+uses 1 MiB shared-memory mapping units on devices with tiled-resource
+support. Accurate Xbox blending retains ROV for compatibility.
 Automatic Vulkan uses accurate FSI blending; its native FBO option remains
 experimental following black-frame failures.
 Vulkan is an experimental native backend through the pinned

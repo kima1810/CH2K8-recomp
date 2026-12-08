@@ -40,6 +40,12 @@ int main(int argc,char **argv) {
   controller->SetFrameEvent(unsigned(strtoul(argv[2],nullptr,10)),true);
   const auto state=controller->GetD3D12PipelineState();
   if(!state) return 4;
+  for (const auto& resource : controller->GetResources()) {
+    if (resource.resourceId == state->pipelineResourceId) {
+      printf("pipeline,%s\n", resource.name.c_str());
+      break;
+    }
+  }
   const auto &selected=vertex?state->vertexShader:state->pixelShader;
   if(!selected.reflection)return 4;
   const auto reflection=selected.reflection;

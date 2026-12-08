@@ -228,6 +228,360 @@ void D3D12TextureCache::RequestTextures(uint32_t used_texture_mask) {
     simplify_upload_reuse_check(source)
     filter_upload_snapshot_collisions(source)
     defer_cold_upload_snapshots(source)
+    prepare_coalesced_upload_reuse(source)
+    prepare_shared_invalidation_window(source)
+
+
+def prepare_coalesced_upload_reuse(source):
+    path = source / 'src/graphics/d3d12/shared_memory.cpp'
+    text = path.read_text(encoding='utf-8')
+    if 'REXCVAR_DEFINE_BOOL(ch2k8_coalesce_reused_uploads,' in text:
+        return
+    text = once(text, 'REXCVAR_DEFINE_BOOL(ch2k8_reuse_shared_uploads,',
+                '''REXCVAR_DEFINE_BOOL(ch2k8_coalesce_reused_uploads, false, "GPU/CH2K8",
+                    "Skip identical leading upload pages and keep subsequent copies contiguous")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+REXCVAR_DEFINE_BOOL(ch2k8_reuse_shared_uploads,''')
+    text = once(text, '  const uint32_t page_size = uint32_t(1) << page_size_log2();\n'
+                '  if (REXCVAR_GET(ch2k8_reuse_shared_uploads)',
+                '  const bool coalesce_reused_uploads = REXCVAR_GET(ch2k8_coalesce_reused_uploads);\n'
+                '  const uint32_t page_size = uint32_t(1) << page_size_log2();\n'
+                '  if (REXCVAR_GET(ch2k8_reuse_shared_uploads)')
+    text = once(text, '''        copy_pages = 1;
+        while (copy_pages < upload_range_length && !matches_snapshot(upload_range_start + copy_pages)) {
+          ++copy_pages;
+        }''', '''        if (!coalesce_reused_uploads) {
+          copy_pages = 1;
+          while (copy_pages < upload_range_length && !matches_snapshot(upload_range_start + copy_pages)) {
+            ++copy_pages;
+          }
+        }
+        // In the coalesced mode, copy the remaining range after the first
+        // miss. Splitting around interior hits adds GPU copy commands.''')
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def mark_upload_attribution(text, edits):
+    for old, new in edits:
+        text = once(text, old, new)
+    position = text.index('\n#include ')
+    return text[:position] + '\n// CH2K8 shared-upload attribution.\n' + text[position:]
+
+
+def patch_d3d12_draw_upload_sources(text):
+    return mark_upload_attribution(text, (
+        ('RequestRanges(vertex_ranges, vertex_range_count)',
+         'RequestRanges(vertex_ranges, vertex_range_count, SharedMemory::UploadSource::kVertex)'),
+        ('                                      memexport_range.size_bytes)) {',
+         '                                      memexport_range.size_bytes,\n'
+         '                                      SharedMemory::UploadSource::kMemexport)) {'),
+        ('RequestRange(0, SharedMemory::kBufferSize)',
+         'RequestRange(0, SharedMemory::kBufferSize, SharedMemory::UploadSource::kMemexport)'),
+    ))
+
+
+def patch_d3d12_resolve_upload_source(text):
+    return mark_upload_attribution(text, (
+        ('shared_memory.RequestRange(resolve_info.copy_dest_extent_start,\n'
+         '                                                         resolve_info.copy_dest_extent_length)',
+         'shared_memory.RequestRange(\n            resolve_info.copy_dest_extent_start, resolve_info.copy_dest_extent_length,\n'
+         '            SharedMemory::UploadSource::kResolve)'),
+    ))
+
+
+def prepare_shared_upload_attribution(source):
+    patches = {
+        'include/rex/graphics/shared_memory.h': (
+            ('  bool RequestRange(uint32_t start, uint32_t length);', '''  bool RequestRange(uint32_t start, uint32_t length);
+
+  enum class UploadSource : uint8_t { kOther, kVertex, kIndex, kTexture, kResolve, kMemexport, kCount };
+  bool RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count, UploadSource source);
+  bool RequestRange(uint32_t start, uint32_t length, UploadSource source);'''),
+            ('  virtual bool UploadRanges(', '''  static thread_local UploadSource current_upload_source_;
+  virtual bool UploadRanges('''),
+        ),
+        'src/graphics/shared_memory.cpp': (
+            ('bool SharedMemory::RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count) {',
+             '''thread_local SharedMemory::UploadSource SharedMemory::current_upload_source_ = UploadSource::kOther;
+
+bool SharedMemory::RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count) {
+  return RequestRanges(ranges, count, UploadSource::kOther);
+}
+
+bool SharedMemory::RequestRanges(const std::pair<uint32_t, uint32_t>* ranges, size_t count,
+                                 UploadSource source) {'''),
+            ('  return UploadRanges(upload_ranges_);', '''  // Scope the diagnostic tag to actual uploads. The upload interface and
+  // the storage layout of both backends remain untouched.
+  const auto previous_source = std::exchange(current_upload_source_, source);
+  const bool uploaded = UploadRanges(upload_ranges_);
+  current_upload_source_ = previous_source;
+  return uploaded;'''),
+            ('  return RequestRanges(&range, 1);\n}', '''  return RequestRanges(&range, 1);
+}
+
+bool SharedMemory::RequestRange(uint32_t start, uint32_t length, UploadSource source) {
+  const std::pair<uint32_t, uint32_t> range(start, length);
+  return RequestRanges(&range, 1, source);
+}'''),
+        ),
+        'src/graphics/primitive_processor.cpp': (
+            ('RequestRange(guest_index_base, guest_index_buffer_needed_bytes)',
+             'RequestRange(guest_index_base, guest_index_buffer_needed_bytes,\n'
+             '                                      SharedMemory::UploadSource::kIndex)'),
+        ),
+        'src/graphics/pipeline/texture/cache.cpp': (
+            ('shared_memory().RequestRanges(pending_shared_memory_ranges.data(), pending_shared_memory_ranges.size());',
+             'shared_memory().RequestRanges(pending_shared_memory_ranges.data(), pending_shared_memory_ranges.size(),\n'
+             '                                    SharedMemory::UploadSource::kTexture);'),
+            ('shared_memory().RequestRanges(pending_range_pairs, pending_range_count)',
+             'shared_memory().RequestRanges(pending_range_pairs, pending_range_count,\n'
+             '                                    SharedMemory::UploadSource::kTexture)'),
+        ),
+        'src/graphics/d3d12/shared_memory.cpp': (
+            ('#include <bit>', '#include <array>\n#include <bit>'),
+            ('  uint64_t bytes = 0;\n  uint32_t copies = 0;',
+             '  uint64_t bytes = 0, reused_bytes = 0;\n  uint32_t copies = 0;'),
+            ('          if (matches_snapshot(upload_range_start)) {', '''          if (matches_snapshot(upload_range_start)) {
+            if (count_uploads) {
+              reused_bytes += page_size;
+            }'''),
+            ('    total_bytes += bytes;\n    total_copies += copies;', '''    struct UploadTotals {
+      uint64_t bytes = 0, copies = 0, reused_bytes = 0;
+    };
+    constexpr std::array names{"other", "vertex", "index", "texture", "resolve", "memexport"};
+    static_assert(names.size() == size_t(UploadSource::kCount));
+    static thread_local std::array<UploadTotals, names.size()> by_source{};
+    auto& bucket = by_source[size_t(current_upload_source_)];
+    bucket.bytes += bytes;
+    bucket.copies += copies;
+    bucket.reused_bytes += reused_bytes;
+    total_bytes += bytes;
+    total_copies += copies;'''),
+            ('      total_bytes = total_copies = 0;', '''      for (size_t i = 0; i < names.size(); ++i) {
+        const auto& sample = by_source[i];
+        REXGPU_INFO("CH2K8 shared upload source: {} bytes={} copies={} reused_bytes={}",
+                    names[i], sample.bytes, sample.copies, sample.reused_bytes);
+      }
+      by_source.fill(UploadTotals{});
+      total_bytes = total_copies = 0;'''),
+        ),
+    }
+    updates = {}
+    for name, edits in patches.items():
+        path = source / name
+        text = path.read_text(encoding='utf-8')
+        if '// CH2K8 shared-upload attribution.' in text:
+            continue
+        updates[path] = mark_upload_attribution(text, edits)
+    for path, text in updates.items():
+        path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def prepare_index_upload_reuse(source):
+    path = source / 'src/graphics/d3d12/shared_memory.cpp'
+    header = source / 'include/rex/graphics/d3d12/shared_memory.h'
+    text = path.read_text(encoding='utf-8')
+    if 'REXCVAR_DEFINE_BOOL(ch2k8_index_upload_reuse,' in text:
+        return
+    text = once(text, 'REXCVAR_DEFINE_BOOL(ch2k8_coalesce_reused_uploads,',
+                '''REXCVAR_DEFINE_BOOL(ch2k8_index_upload_reuse, false, "GPU/CH2K8",
+                    "Restrict exact shared-memory snapshot reuse to guest index requests")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+REXCVAR_DEFINE_BOOL(ch2k8_coalesce_reused_uploads,''')
+    start = text.index('void D3D12SharedMemory::RangeWrittenByGpu(')
+    end = text.index('void D3D12SharedMemory::InvalidateAllPages()', start)
+    text = text[:start] + '''void D3D12SharedMemory::InvalidateUploadSnapshotPages(uint32_t first, uint32_t count) {
+  if (upload_snapshot_pages_.empty() || !count) {
+    return;
+  }
+  if (count >= upload_snapshot_pages_.size()) {
+    std::fill(upload_snapshot_pages_.begin(), upload_snapshot_pages_.end(), UINT32_MAX);
+    return;
+  }
+  const size_t mask = upload_snapshot_pages_.size() - 1;
+  for (uint32_t page = first; page < first + count; ++page) {
+    auto& tag = upload_snapshot_pages_[page & mask];
+    if (tag == page) {
+      tag = UINT32_MAX;
+    }
+  }
+}
+
+void D3D12SharedMemory::RangeWrittenByGpu(uint32_t start, uint32_t length) {
+  if (!upload_snapshot_pages_.empty() && start < kBufferSize && length) {
+    const uint32_t first = start >> page_size_log2();
+    const uint32_t last = (start + std::min(length, kBufferSize - start) - 1) >> page_size_log2();
+    InvalidateUploadSnapshotPages(first, last - first + 1);
+  }
+  SharedMemory::RangeWrittenByGpu(start, length);
+}
+
+''' + text[end:]
+    text = once(text, '  if (REXCVAR_GET(ch2k8_reuse_shared_uploads) && upload_snapshot_pages_.empty()) {',
+                '''  const bool index_only = REXCVAR_GET(ch2k8_index_upload_reuse);
+  const bool cache_this_request = REXCVAR_GET(ch2k8_reuse_shared_uploads) &&
+      (!index_only || current_upload_source_ == UploadSource::kIndex);
+  if (cache_this_request && upload_snapshot_pages_.empty()) {''')
+    text = once(text, '      if (!upload_snapshot_pages_.empty()) {\n        if (has_snapshot',
+                '      if (cache_this_request) {\n        if (has_snapshot')
+    text = once(text, '      if (upload_snapshot_pages_.empty()) {\n        std::memcpy(upload_buffer_mapping,',
+                '''      if (!cache_this_request) {
+        // Other consumers use the same GPU buffer. Drop affected index tags
+        // before a copy can replace the GPU bytes associated with the snapshot.
+        if (index_only && !upload_snapshot_pages_.empty()) {
+          InvalidateUploadSnapshotPages(upload_range_start, uint32_t(upload_buffer_size) >> page_size_log2());
+        }
+        std::memcpy(upload_buffer_mapping,''')
+    header_text = once(header.read_text(encoding='utf-8'), '  D3D12CommandProcessor& command_processor_;',
+                       '''  void InvalidateUploadSnapshotPages(uint32_t first, uint32_t count);
+
+  D3D12CommandProcessor& command_processor_;''')
+    header.write_text(header_text, encoding='utf-8', newline='\n')
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def prepare_index_upload_comparison(source):
+    path = source / 'src/graphics/d3d12/shared_memory.cpp'
+    text = path.read_text(encoding='utf-8')
+    if 'REXCVAR_DEFINE_BOOL(ch2k8_compare_index_upload_reuse,' in text:
+        return
+    text = once(text, 'REXCVAR_DEFINE_BOOL(ch2k8_index_upload_reuse,',
+                '''REXCVAR_DEFINE_BOOL(ch2k8_compare_index_upload_reuse, false, "GPU/CH2K8",
+                    "Alternate index upload policies on completed D3D12 frame boundaries")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+REXCVAR_DEFINE_BOOL(ch2k8_index_upload_reuse,''')
+    text = once(text, '''  const bool index_only = REXCVAR_GET(ch2k8_index_upload_reuse);
+  const bool cache_this_request = REXCVAR_GET(ch2k8_reuse_shared_uploads) &&
+      (!index_only || current_upload_source_ == UploadSource::kIndex);''',
+                '''  const bool index_only = REXCVAR_GET(ch2k8_index_upload_reuse);
+  bool reuse_uploads = REXCVAR_GET(ch2k8_reuse_shared_uploads);
+  using UploadClock = std::chrono::steady_clock;
+  struct IndexComparison {
+    uint64_t phase = UINT64_MAX;
+    uint64_t requests = 0, copies = 0, bytes = 0, reused_bytes = 0;
+    uint64_t samples = 0, sampled_ns = 0;
+  };
+  static thread_local IndexComparison comparison;
+  bool compare_request = false;
+  if (reuse_uploads && index_only && REXCVAR_GET(ch2k8_compare_index_upload_reuse)) {
+    constexpr uint64_t kFramesPerPhase = 180;
+    constexpr uint64_t kWarmupFrames = 60;
+    const uint64_t frame = command_processor_.GetCurrentFrame();
+    const uint64_t phase = frame / kFramesPerPhase;
+    reuse_uploads = (phase & 1) != 0;
+    if (phase != comparison.phase) {
+      if (comparison.requests) {
+        REXGPU_INFO("CH2K8 index upload phase end: phase={} frame={} requests={} copies={} "
+                    "bytes={} reused_bytes={} samples={} sampled_ns={}",
+                    comparison.phase, frame, comparison.requests, comparison.copies,
+                    comparison.bytes, comparison.reused_bytes, comparison.samples,
+                    comparison.sampled_ns);
+      }
+      comparison = {};
+      comparison.phase = phase;
+      if (!reuse_uploads) {
+        // The reference may overwrite GPU bytes without updating snapshots.
+        std::fill(upload_snapshot_pages_.begin(), upload_snapshot_pages_.end(), UINT32_MAX);
+        std::fill(upload_snapshot_candidates_.begin(), upload_snapshot_candidates_.end(), UINT32_MAX);
+      }
+    }
+    compare_request = current_upload_source_ == UploadSource::kIndex &&
+                       frame % kFramesPerPhase >= kWarmupFrames;
+    if (compare_request && !comparison.requests) {
+      REXGPU_INFO("CH2K8 index upload phase start: phase={} frame={} mode={}",
+                  phase, frame, reuse_uploads ? "index" : "off");
+    }
+  }
+  const bool sample_request = compare_request && comparison.requests % 13 == 0;
+  const auto upload_started = sample_request ? UploadClock::now() : UploadClock::time_point{};
+  const bool cache_this_request = reuse_uploads &&
+      (!index_only || current_upload_source_ == UploadSource::kIndex);''')
+    text = once(text, 'if (index_only && !upload_snapshot_pages_.empty()) {',
+                'if (reuse_uploads && index_only && !upload_snapshot_pages_.empty()) {')
+    text = once(text, '''            if (count_uploads) {
+              reused_bytes += page_size;''', '''            if (count_uploads || compare_request) {
+              reused_bytes += page_size;''')
+    text = once(text, '''      if (count_uploads) {
+        bytes += upload_buffer_size;''', '''      if (count_uploads || compare_request) {
+        bytes += upload_buffer_size;''')
+    text = once(text, '''  if (count_uploads) {
+    using Clock = std::chrono::steady_clock;''', '''  if (compare_request) {
+    if (sample_request) {
+      comparison.sampled_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+          UploadClock::now() - upload_started).count();
+      ++comparison.samples;
+    }
+    ++comparison.requests;
+    comparison.copies += copies;
+    comparison.bytes += bytes;
+    comparison.reused_bytes += reused_bytes;
+  }
+  if (count_uploads) {
+    using Clock = std::chrono::steady_clock;''')
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def patch_shared_invalidation_window(text):
+    marker = '// CH2K8 bound speculative CPU invalidation.'
+    if marker in text:
+        return text
+    start = text.index('std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(')
+    callback = text[start:]
+    callback = once(callback, '  if (!exact_range) {',
+        f'''  if (!exact_range) {{
+    {marker}
+    const uint32_t first_limit = page_first & ~cpu_invalidation_page_mask_;
+    const uint32_t last_limit = page_last | cpu_invalidation_page_mask_;''')
+    callback = once(callback, '''  }
+
+  for (uint32_t i = block_first; i <= block_last; ++i) {''',
+        '''    page_first = std::max(page_first, first_limit);
+    page_last = std::min(page_last, last_limit);
+  }
+
+  for (uint32_t i = block_first; i <= block_last; ++i) {''')
+    return text[:start] + callback
+
+
+def prepare_shared_invalidation_window(source):
+    paths = {}
+    header = source/'include/rex/graphics/shared_memory.h'
+    text = header.read_text(encoding='utf-8')
+    if 'cpu_invalidation_page_mask_' not in text:
+        text = once(text, '  SharedMemory(memory::Memory& memory);',
+            '''  SharedMemory(memory::Memory& memory);
+  // Set before InitializeCommon registers the invalidation callback.
+  void SetCpuInvalidationPageMask(uint32_t page_mask) { cpu_invalidation_page_mask_ = page_mask; }''')
+        text = once(text, '  void* memory_invalidation_callback_handle_ = nullptr;',
+            '''  uint32_t cpu_invalidation_page_mask_ = 63;
+  void* memory_invalidation_callback_handle_ = nullptr;''')
+        paths[header] = text
+    common = source/'src/graphics/shared_memory.cpp'
+    text = common.read_text(encoding='utf-8')
+    updated = patch_shared_invalidation_window(text)
+    if updated != text:
+        paths[common] = updated
+    backend = source/'src/graphics/d3d12/shared_memory.cpp'
+    text = backend.read_text(encoding='utf-8')
+    if 'REXCVAR_DEFINE_INT32(ch2k8_shared_invalidation_pages' not in text:
+        text = once(text, 'REXCVAR_DEFINE_BOOL(d3d12_tiled_shared_memory,',
+            '''REXCVAR_DEFINE_INT32(ch2k8_shared_invalidation_pages, 64, "GPU/CH2K8",
+                     "D3D12 speculative invalidation window in host pages (rounded down to a power of two)")
+    .range(1, 64)
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+REXCVAR_DEFINE_BOOL(d3d12_tiled_shared_memory,''')
+        text = once(text, 'bool D3D12SharedMemory::Initialize() {\n  InitializeCommon();',
+            '''bool D3D12SharedMemory::Initialize() {
+  const uint32_t window = std::clamp(REXCVAR_GET(ch2k8_shared_invalidation_pages), 1, 64);
+  SetCpuInvalidationPageMask(std::bit_floor(window) - 1);
+  InitializeCommon();''')
+        paths[backend] = text
+    for path, text in paths.items():
+        path.write_text(text, encoding='utf-8', newline='\n')
 
 
 def defer_cold_upload_snapshots(source):

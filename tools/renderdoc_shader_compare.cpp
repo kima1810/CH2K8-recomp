@@ -1,31 +1,161 @@
 // Controlled offline shader comparison; never injects or changes live settings.
 #include "renderdoc_replay.h"
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 REPLAY_PROGRAM_MARKER();
-static void collect(const rdcarray<ActionDescription> &actions,std::vector<unsigned> &ids) {
-  for(const auto &a:actions) {ids.push_back(a.eventId);collect(a.children,ids);}
+static void collect(const rdcarray<ActionDescription>& actions, std::vector<unsigned>& ids,
+                    bool compute_only) {
+  for (const auto& action : actions) {
+    if (!compute_only || (action.flags & ActionFlags::Dispatch) == ActionFlags::Dispatch)
+      ids.push_back(action.eventId);
+    collect(action.children, ids, compute_only);
+  }
 }
+
+struct Attachment {
+  ResourceId resource;
+  Subresource subresource;
+  bool color;
+};
+
+struct BufferRange {
+  uint64_t offset = 0;
+  uint64_t length = 0;
+};
+
+static std::optional<BufferRange> ParseBufferRange(std::string_view range) {
+  const auto colon = range.find(':');
+  if (colon == std::string_view::npos) return std::nullopt;
+  auto parse = [](std::string_view field, uint64_t& result) {
+    const int radix = field.substr(0, 2) == "0x" ? 16 : 10;
+    if (radix == 16) field.remove_prefix(2);
+    if (field.empty()) return false;
+    const auto end = field.data() + field.size();
+    const auto parsed = std::from_chars(field.data(), end, result, radix);
+    return parsed.ec == std::errc() && parsed.ptr == end;
+  };
+  BufferRange result;
+  if (!parse(range.substr(0, colon), result.offset) ||
+      !parse(range.substr(colon + 1), result.length) || !result.length) {
+    return std::nullopt;
+  }
+  return result;
+}
+
+static std::optional<Descriptor> DispatchBufferUav(IReplayController& controller,
+                                                   BufferRange range) {
+  const DescriptorAccess* uav = nullptr;
+  for (const auto& access : controller.GetDescriptorAccess()) {
+    if (access.stage != ShaderStage::Compute || access.staticallyUnused ||
+        CategoryForDescriptorType(access.type) != DescriptorCategory::ReadWriteResource) {
+      continue;
+    }
+    if (uav) return std::nullopt;
+    uav = &access;
+  }
+  if (!uav || (uav->type != DescriptorType::ReadWriteBuffer &&
+               uav->type != DescriptorType::ReadWriteTypedBuffer)) {
+    return std::nullopt;
+  }
+  const auto views = controller.GetDescriptors(uav->descriptorStore, {DescriptorRange(*uav)});
+  if (views.size() != 1) return std::nullopt;
+  const auto& view = views[0];
+  const auto& buffers = controller.GetBuffers();
+  const auto buffer = std::find_if(buffers.begin(), buffers.end(), [&](const auto& item) {
+    return item.resourceId == view.resource;
+  });
+  if (buffer == buffers.end() || view.byteOffset > buffer->length ||
+      view.byteSize > buffer->length - view.byteOffset ||
+      range.offset > view.byteSize || range.length > view.byteSize - range.offset) {
+    return std::nullopt;
+  }
+  return view;
+}
+
+static std::vector<Attachment> BoundAttachments(IReplayController& controller) {
+  const auto* pipeline = controller.GetD3D12PipelineState();
+  if (!pipeline) return {};
+  const auto textures = controller.GetTextures();
+  std::vector<Attachment> result;
+  auto append = [&](const Descriptor& view, bool color) {
+    if (view.resource == ResourceId()) return true;
+    const auto texture = std::find_if(textures.begin(), textures.end(), [&](const auto& item) {
+      return item.resourceId == view.resource;
+    });
+    if (texture == textures.end() || view.numSlices == 0 || view.numMips != 1 ||
+        texture->type == TextureType::Texture3D || view.firstMip >= texture->mips ||
+        uint32_t(view.firstSlice) + view.numSlices > texture->arraysize || !texture->msSamp) {
+      return false;
+    }
+    for (uint32_t slice = view.firstSlice; slice < uint32_t(view.firstSlice) + view.numSlices; ++slice) {
+      for (uint32_t sample = 0; sample < texture->msSamp; ++sample) {
+        result.push_back({view.resource, Subresource(view.firstMip, slice, sample), color});
+      }
+    }
+    return true;
+  };
+  for (const auto& color : pipeline->outputMerger.renderTargets) {
+    if (!append(color, true)) return {};
+  }
+  if (!append(pipeline->outputMerger.depthTarget, false)) return {};
+  return result;
+}
+
 int main(int argc,char **argv) {
-  const bool vertex=argc>1 && std::string(argv[argc-1])=="--vertex";
-  if(vertex)--argc;
-  if(argc!=5 && argc!=6) {puts("Usage: shader_compare capture.rdc target-event candidate.dxbc output-prefix [control.dxbc] [--vertex]");return 1;}
-  const auto stage=vertex?ShaderStage::Vertex:ShaderStage::Pixel;
+  bool vertex = false, rtv = false, compute = false;
+  std::optional<BufferRange> compute_uav;
+  while (argc > 1) {
+    const std::string option = argv[argc - 1];
+    if (option == "--vertex") vertex = true;
+    else if (option == "--rtv") rtv = true;
+    else if (option == "--compute") compute = true;
+    else if (option.rfind("--compute-uav=", 0) == 0) {
+      if (compute_uav) return 1;
+      compute_uav = ParseBufferRange(std::string_view(option).substr(14));
+      if (!compute_uav) return 1;
+    }
+    else break;
+    --argc;
+  }
+  if((argc!=5 && argc!=6) || ((compute || compute_uav) && (vertex || rtv)) ||
+      (compute && compute_uav)) {
+    puts("Usage: shader_compare capture.rdc event[,event...] candidate.dxbc output-prefix [control.dxbc] [--vertex] [--rtv] [--compute | --compute-uav=offset:length]");
+    return 1;
+  }
+  compute |= compute_uav.has_value();
+  std::vector<unsigned> requested_events;
+  std::string_view events = argv[2];
+  while (!events.empty()) {
+    const auto comma = events.find(',');
+    const auto token = events.substr(0, comma);
+    unsigned event = 0;
+    const auto parsed = std::from_chars(token.data(), token.data() + token.size(), event);
+    if (parsed.ec != std::errc() || parsed.ptr != token.data() + token.size() || !event) return 1;
+    requested_events.push_back(event);
+    if (comma == std::string_view::npos) break;
+    events.remove_prefix(comma + 1);
+    if (events.empty()) return 1;
+  }
+  if (requested_events.empty() || (!rtv && !compute && requested_events.size() != 1)) return 1;
+  const auto stage = compute ? ShaderStage::Compute : vertex ? ShaderStage::Vertex : ShaderStage::Pixel;
   RENDERDOC_InitialiseReplay(GlobalEnvironment{},{});
   auto file=RENDERDOC_OpenCaptureFile();
   if(!file->OpenFile(argv[1],"rdc").OK()) return 2;
   auto opened=file->OpenCapture(ReplayOptions{});
   if(!opened.first.OK()) return 3;
   auto controller=opened.second;
-  const auto target=unsigned(strtoul(argv[2],nullptr,10));
+  const auto target=requested_events.front();
   controller->SetFrameEvent(target,true);
   const auto state=controller->GetD3D12PipelineState();
   if(!state) return 4;
-  const auto &selected=vertex?state->vertexShader:state->pixelShader;
+  const auto &selected = compute ? state->computeShader : vertex ? state->vertexShader : state->pixelShader;
   if(!selected.reflection)return 4;
   const auto original=selected.resourceId;
   std::ifstream input(argv[3],std::ios::binary|std::ios::ate);
@@ -51,30 +181,103 @@ int main(int argc,char **argv) {
   ResourceId edram;
   for(const auto &r:controller->GetResources())
     if(r.name=="EDRAM Buffer") {edram=r.resourceId;break;}
-  if(edram==ResourceId()) {puts("EDRAM buffer missing");return 7;}
-  std::vector<unsigned> ids;collect(controller->GetRootActions(),ids);
+  if(!rtv && !compute_uav && edram==ResourceId()) {puts("EDRAM buffer missing");return 7;}
+  std::vector<unsigned> ids;
+  collect(controller->GetRootActions(), ids, compute);
   std::sort(ids.begin(),ids.end());
-  std::vector<unsigned> checks{ids[ids.size()/3],target,ids.back()};
+  if (ids.empty()) return 7;
+  const std::vector<unsigned> checks = rtv || compute ? requested_events :
+      std::vector<unsigned>{ids[ids.size()/3], target, ids.back()};
   for(auto event:checks) {
+    if (!std::binary_search(ids.begin(), ids.end(), event)) return 7;
     controller->RemoveReplacement(original);controller->SetFrameEvent(event,true);
-    auto baseline=controller->GetBufferData(edram,0,0);
+    if (compute) {
+      const auto* dispatch = controller->GetD3D12PipelineState();
+      if (!dispatch || dispatch->computeShader.resourceId != original) {
+        printf("Checkpoint %u uses a different compute shader\n", event);
+        return 7;
+      }
+    }
+    if (rtv) {
+      const auto attachments = BoundAttachments(*controller);
+      std::vector<bytebuf> baseline;
+      size_t verified_bytes = 0;
+      bool has_color_data = false;
+      for (const auto& attachment : attachments) {
+        auto pixels = controller->GetTextureData(attachment.resource, attachment.subresource);
+        if (pixels.empty()) return 7;
+        has_color_data |= attachment.color && std::any_of(pixels.begin(), pixels.end(),
+            [](uint8_t value) { return value != 0; });
+        verified_bytes += pixels.size();
+        baseline.push_back(std::move(pixels));
+      }
+      if (!has_color_data) {
+        printf("No nonzero color attachment at event %u\n", event);
+        return 7;
+      }
+      auto verify = [&](const char* variant) {
+        controller->SetFrameEvent(event, true);
+        for (size_t i = 0; i < attachments.size(); ++i) {
+          const auto& attachment = attachments[i];
+          if (baseline[i] != controller->GetTextureData(attachment.resource, attachment.subresource)) {
+            printf("%s differs at event %u, %s subresource %zu\n", variant, event,
+                   attachment.color ? "color" : "depth/stencil", i);
+            return false;
+          }
+        }
+        return true;
+      };
+      if (control != ResourceId()) {
+        set_control();
+        if (!verify("Control")) return 8;
+      }
+      controller->ReplaceResource(original, built.first);
+      if (!verify("Candidate")) return 8;
+      printf("RTV attachments identical event=%u subresources=%zu bytes=%zu\n", event,
+             attachments.size(), verified_bytes);
+      fflush(stdout);
+      continue;
+    }
+    ResourceId output = edram;
+    BufferRange range;
+    const char* output_name = "EDRAM";
+    if (compute_uav) {
+      const auto view = DispatchBufferUav(*controller, *compute_uav);
+      if (!view) {
+        printf("Checkpoint %u requires one bound buffer UAV covering the requested range\n", event);
+        return 7;
+      }
+      output = view->resource;
+      range = {view->byteOffset + compute_uav->offset, compute_uav->length};
+      output_name = "Compute UAV";
+    }
+    auto read_output = [&]() { return controller->GetBufferData(output, range.offset, range.length); };
+    auto baseline = read_output();
+    if (compute_uav) {
+      controller->SetFrameEvent(event - 1, true);
+      const auto before = read_output();
+      if (baseline.size() != range.length || before.size() != range.length || before == baseline) {
+        printf("Checkpoint %u shows no observable write to the requested buffer range\n", event);
+        return 7;
+      }
+    }
     if(control!=ResourceId()) {
       set_control();controller->SetFrameEvent(event,true);
-      if(baseline!=controller->GetBufferData(edram,0,0)) {
-        printf("Control differs from original EDRAM at %u\n",event);return 8;
+      if(baseline!=read_output()) {
+        printf("Control differs from original %s at %u\n",output_name,event);return 8;
       }
     }
     controller->ReplaceResource(original,built.first);controller->SetFrameEvent(event,true);
-    auto candidate=controller->GetBufferData(edram,0,0);
-    if(baseline.empty() || !std::any_of(baseline.begin(),baseline.end(),
-          [](uint8_t value) {return value!=0;}) || baseline!=candidate) {
+    auto candidate=read_output();
+    if(baseline.empty() || (!compute_uav && !std::any_of(baseline.begin(),baseline.end(),
+          [](uint8_t value) {return value!=0;})) || baseline!=candidate) {
       size_t differences=0;
       for(size_t i=0;i<std::min(baseline.size(),candidate.size());++i)
         differences+=baseline[i]!=candidate[i];
-      printf("EDRAM mismatch event=%u bytes=%zu/%zu differences=%zu\n",event,baseline.size(),candidate.size(),differences);
+      printf("%s mismatch event=%u bytes=%zu/%zu differences=%zu\n",output_name,event,baseline.size(),candidate.size(),differences);
       return 8;
     }
-    printf("EDRAM identical event=%u bytes=%zu\n",event,baseline.size());fflush(stdout);
+    printf("%s identical event=%u bytes=%zu\n",output_name,event,baseline.size());fflush(stdout);
   }
   GPUCounter counter=GPUCounter::EventGPUDuration;bool found=false;
   for(auto id:controller->EnumerateCounters()) {

@@ -435,9 +435,34 @@ def prepare_sync(source):
         prior_readbacks = patch_d3d12_waits_v2(attributed) if kind == 'd3d12' else expected
         prior_fences = patch_d3d12_waits_v3(attributed) if kind == 'd3d12' else expected
         prior_scratch = patch_d3d12_waits_v4(attributed) if kind == 'd3d12' else expected
-        if path.read_text(encoding='utf-8') not in (previous,patch_sync_v1(previous,kind),attributed,prior_waits,prior_readbacks,prior_fences,prior_scratch,patch_sync_progress(previous,kind),expected):
+        final = expected
+        prior_finals = ()
+        if kind == 'd3d12':
+            from prepare_native_assets_sdk import patch_d3d12_draw_upload_sources
+            from prepare_page_refresh_compare_sdk import patch_page_refresh_comparison
+            from prepare_vertex_upload_copy_sdk import patch_vertex_upload_submission
+            from prepare_native_draw_sdk import patch_draw_command_processor
+            from prepare_vertex_residency_sdk import patch_vertex_residency_processor
+            from prepare_native_primitives_sdk import patch_native_primitive_processor
+            from prepare_native_draw_reuse_sdk import patch_draw_reuse_processor
+            from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_processor,
+                                                             patch_native_float_payload_processor)
+            previous_final = patch_d3d12_draw_upload_sources(expected)
+            staged_uploads = patch_vertex_upload_submission(previous_final)
+            prior_finals = (previous_final, staged_uploads)
+            final = patch_page_refresh_comparison(staged_uploads)
+            current = path.read_text(encoding='utf-8')
+            native_draw = patch_draw_command_processor(final)
+            vertex_residency = patch_vertex_residency_processor(native_draw)
+            native_primitives = patch_native_primitive_processor(vertex_residency)
+            draw_reuse = patch_draw_reuse_processor(native_primitives)
+            constants = patch_native_constant_buffers_processor(draw_reuse)
+            if current in (native_draw, vertex_residency, native_primitives, draw_reuse,
+                           constants, patch_native_float_payload_processor(constants)):
+                final = current
+        if path.read_text(encoding='utf-8') not in (previous,patch_sync_v1(previous,kind),attributed,prior_waits,prior_readbacks,prior_fences,prior_scratch,patch_sync_progress(previous,kind),expected,*prior_finals,final):
             raise ValueError('Unreviewed synchronization source: '+relative)
-        changes[path]=expected
+        changes[path]=final
     relative = 'include/rex/graphics/d3d12/command_processor.h'
     original = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:'+relative], text=True)
     path = source/relative
@@ -445,14 +470,26 @@ def prepare_sync(source):
     prior_scratch_header = patch_scratch_header(prior_header)
     expected = replace_once(prior_scratch_header, '  uint64_t frame_completed_ = 0;',
         '  uint64_t frame_completed_ = 0;\n  uint64_t next_render_target_trim_frame_ = 300;')
+    from prepare_vertex_residency_sdk import patch_vertex_residency_header
+    from prepare_native_draw_reuse_sdk import patch_draw_reuse_header
+    from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_header,
+                                                     patch_native_float_payload_header)
+    vertex_residency = patch_vertex_residency_header(expected)
+    current = path.read_text(encoding='utf-8')
+    draw_reuse = patch_draw_reuse_header(vertex_residency)
+    constants = patch_native_constant_buffers_header(draw_reuse)
+    if current in (vertex_residency, draw_reuse, constants, patch_native_float_payload_header(constants)):
+        expected = current
     if path.read_text(encoding='utf-8') not in (original, prior_header, prior_scratch_header, expected):
         raise ValueError('Unreviewed synchronization source: '+relative)
     changes[path] = expected
     relative = 'include/rex/graphics/pipeline/render_target/cache.h'
     original = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:'+relative], text=True)
     path = source/relative
-    expected = patch_render_target_header(original)
-    if path.read_text(encoding='utf-8') not in (original, expected):
+    from prepare_native_render_targets_sdk import patch_header
+    previous = patch_render_target_header(original)
+    expected = patch_header(previous)
+    if path.read_text(encoding='utf-8') not in (original, previous, expected):
         raise ValueError('Unreviewed render-target cache header: '+relative)
     changes[path] = expected
     for path,text in changes.items():

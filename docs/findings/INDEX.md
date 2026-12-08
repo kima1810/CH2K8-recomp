@@ -1,5 +1,13 @@
 # Findings index
 
+- [2026-12-05 D3D12 RTV texture signs](2026-12-05-rtv-texture-signs.md) verifies a title-specific shader specialization in the recorded workload and tracks video-memory usage.
+
+- [2026-12-02 Fixed boot demo benchmark](2026-12-02-fixed-boot-demo-benchmark.md) uses North Carolina at Duke for unattended graphics comparisons and records the verified team IDs with each run.
+
+- [2026-11-28 D3D12 vertex residency](2026-11-28-d3d12-vertex-residency.md) profiles the vertex upload stages and measures a narrower speculative invalidation window.
+
+- [2026-11-27 CH2K8 D3D12 render-target reuse](2026-11-27-native-d3d12-render-target-reuse.md) records the RTV workload, two opt-in paths, live verification and benchmark procedure.
+
 - [2026-11-10 Archive input validation](2026-11-10-archive-input-validation.md) records extraction path checks and decoder validation.
 
 - [2026-11-03 Native GPU progress waits](2026-11-03-native-gpu-progress-wait.md): bounded native address waits retain original completion and cancellation checks; same-build demo runs use about 20% less process CPU. Scene-dependent FPS limits remain.

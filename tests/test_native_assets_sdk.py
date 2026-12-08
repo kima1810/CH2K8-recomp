@@ -6,7 +6,7 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
-from prepare_native_assets_sdk import prepare_native_assets
+from prepare_native_assets_sdk import prepare_index_upload_reuse, prepare_native_assets
 
 
 def test_pinned_native_asset_patch_is_complete_and_idempotent(tmp_path):
@@ -40,6 +40,13 @@ def test_pinned_native_asset_patch_is_complete_and_idempotent(tmp_path):
     assert reuse.index(b'MakeRangeValid(') < reuse.index(b'matches_snapshot(upload_range_start)')
     assert reuse.count(b'matches_snapshot(') == 1
     assert b'if (resident != page && candidate != page)' in before[Path(files[7])]
+    prepare_index_upload_reuse(tmp_path)
+    index_source = (tmp_path/files[7]).read_text()
+    prepare_index_upload_reuse(tmp_path)
+    assert (tmp_path/files[7]).read_text() == index_source
+    assert 'InvalidateUploadSnapshotPages(first, last - first + 1);' in index_source
+    fallback = index_source.split('if (!cache_this_request) {', 1)[1].split('} else {', 1)[0]
+    assert fallback.index('InvalidateUploadSnapshotPages(') < fallback.index('std::memcpy(')
 
 
 def test_native_dds_payload_release_and_fenced_retirement(tmp_path):

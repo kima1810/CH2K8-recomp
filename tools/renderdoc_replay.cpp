@@ -2,10 +2,13 @@
 // counter.
 #include "renderdoc_replay.h"
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <windows.h>
 REPLAY_PROGRAM_MARKER();
@@ -22,9 +25,20 @@ void actions(const rdcarray<ActionDescription> &list, std::ofstream &out,
   }
 }
 int main(int argc, char **argv) {
-  const bool diagnostics=argc==4 && std::string(argv[3])=="--diagnostics-only";
-  if (argc != 3 && !diagnostics) {
-    puts("Usage: renderdoc_replay <capture.rdc> <output-prefix> [--diagnostics-only]");
+  const bool diagnostics = argc == 4 && std::string_view(argv[3]) == "--diagnostics-only";
+  unsigned trials = 1;
+  const bool repeated = argc == 5 && std::string_view(argv[3]) == "--trials";
+  if (repeated) {
+    const std::string_view count = argv[4];
+    const auto end = count.data() + count.size();
+    const auto parsed = std::from_chars(count.data(), end, trials);
+    if (parsed.ec != std::errc() || parsed.ptr != end || trials < 3 || trials > 15) {
+      puts("--trials must be an integer from 3 to 15");
+      return 1;
+    }
+  }
+  if (argc != 3 && !diagnostics && !repeated) {
+    puts("Usage: renderdoc_replay <capture.rdc> <output-prefix> [--diagnostics-only | --trials 3..15]");
     return 1;
   }
   RENDERDOC_InitialiseReplay(GlobalEnvironment{}, {});
@@ -87,22 +101,44 @@ int main(int argc, char **argv) {
     puts("Unsupported GPUTime units");
     return 5;
   }
-  double factor = 1000.0;
   printf("Fetching %s unit=%u secondsUnit=%u\n", desc.name.c_str(),
          unsigned(desc.unit), unsigned(CounterUnit::Seconds));
   fflush(stdout);
-  auto counters = controller->FetchCounters({counter});
+  if (repeated) controller->FetchCounters({counter});  // Discard the cold replay.
+  std::map<unsigned, std::vector<double>> samples;
+  for (unsigned trial = 0; trial < trials; ++trial) {
+    const auto counters = controller->FetchCounters({counter});
+    for (const auto& result : counters) {
+      const double ms = result.value.d * 1000.0;
+      if (std::isfinite(ms) && ms >= 0.0) samples[result.eventId].push_back(ms);
+    }
+    if (repeated) {
+      printf("Replay trial %u/%u: %zu counter events\n", trial + 1, trials, size_t(counters.size()));
+      fflush(stdout);
+    }
+  }
   save_log();
   std::ofstream timings(std::string(argv[2]) + "-timings.tsv");
-  timings << "event\tms\n";
+  timings << "event\tms";
+  if (repeated) timings << "\tmin_ms\tmax_ms";
+  timings << '\n';
   std::vector<std::pair<double, unsigned>> ranked;
-  for (const auto &c : counters) {
-    double ms = c.value.d * factor;
-    timings << c.eventId << '\t' << ms << '\n';
-    ranked.push_back({ms, c.eventId});
+  size_t incomplete_events = 0;
+  for (auto& [event, values] : samples) {
+    if (values.size() != trials) {
+      ++incomplete_events;
+      continue;
+    }
+    std::sort(values.begin(), values.end());
+    const double ms = (values[(trials - 1) / 2] + values[trials / 2]) / 2.0;
+    timings << event << '\t' << ms;
+    if (repeated) timings << '\t' << values.front() << '\t' << values.back();
+    timings << '\n';
+    ranked.emplace_back(ms, event);
   }
   timings.close();
   printf("Counter events: %zu\n", ranked.size());
+  if (incomplete_events) printf("Events missing measurements: %zu\n", incomplete_events);
   fflush(stdout);
   if (ranked.empty()) {
     controller->Shutdown();

@@ -311,7 +311,7 @@ def patch_pipeline_parallel(text):
         '  if (FAILED(creation_result)) {')
 
 
-def patch_pipeline(text):
+def patch_pipeline_root_signature(text):
     text = patch_pipeline_storage_flush(text)
     start = text.index('  // Root signature.\n', text.index('bool PipelineCache::GetCurrentStateDescription('))
     end = text.index('  // Vertex shader.\n', start)
@@ -325,6 +325,79 @@ def patch_pipeline(text):
         '  // Cached pipelines already own their resolved root signature.\n' +
         root_signature.removeprefix('  // Root signature.\n') +
         '  Pipeline* new_pipeline')
+
+
+def patch_pipeline_rtv_texture_signs(text):
+    text = patch_pipeline_root_signature(text)
+    text = replace_once(text, '#include <rex/graphics/registers.h>',
+                        '#include <rex/graphics/registers.h>\n#include <rex/graphics/pipeline/texture/util.h>')
+    text = replace_once(text, 'REXCVAR_DEFINE_BOOL(d3d12_dxbc_disasm,', '''REXCVAR_DEFINE_BOOL(ch2k8_rtv_texture_signs, false, "GPU/CH2K8",
+                    "Specialize the audited RTV shader for exact texture signs")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DEFINE_BOOL(d3d12_dxbc_disasm,''')
+    start = text.index('DxbcShaderTranslator::Modification PipelineCache::GetCurrentPixelShaderModification(')
+    end = text.index('\n}\n', start)
+    return text[:start] + replace_once(text[start:end], '  return modification;', '''  if (shader.ucode_data_hash() == ch2k8::kRtvTextureSignsShader &&
+      REXCVAR_GET(ch2k8_rtv_texture_signs) &&
+      render_target_cache_.GetPath() == RenderTargetCache::Path::kHostRenderTargets) {
+    for (uint32_t slot = 0; slot < ch2k8::kRtvTextureSigns.size(); ++slot) {
+      const auto fetch = regs.GetTextureFetch(slot);
+      if (fetch.type != xenos::FetchConstantType::kTexture ||
+          fetch.dimension == xenos::DataDimension::k1D ||
+          texture_util::SwizzleSigns(fetch) != ch2k8::kRtvTextureSigns[slot]) {
+        return modification;
+      }
+      uint32_t base_page, mip_page;
+      texture_util::GetSubresourcesFromFetchConstant(fetch, nullptr, nullptr, nullptr,
+                                                   &base_page, &mip_page, nullptr, nullptr);
+      if (base_page == 0 && mip_page == 0) return modification;
+    }
+    modification.pixel.native_pixel_state = ch2k8::kRtvStaticTextureSigns;
+  }
+  return modification;''') + text[end:]
+
+
+def patch_pipeline_rtv_texture_signs_logging(text):
+    text = patch_pipeline_rtv_texture_signs(text)
+    return replace_once(text, '  return translation.is_valid();', '''  if (translation.is_valid() && shader.type() == xenos::ShaderType::kPixel &&
+      DxbcShaderTranslator::Modification(translation.modification()).pixel.native_pixel_state ==
+          ch2k8::kRtvStaticTextureSigns) {
+    REXGPU_INFO("CH2K8 RTV texture signs specialization translated shader {:016X}",
+                shader.ucode_data_hash());
+  }
+  return translation.is_valid();''')
+
+
+def patch_pipeline(text):
+    text = patch_pipeline_rtv_texture_signs_logging(text)
+    text = replace_once(text, 'REXCVAR_DEFINE_BOOL(ch2k8_rtv_texture_signs,', '''REXCVAR_DEFINE_BOOL(ch2k8_rtv_texture_fetch, false, "GPU/CH2K8",
+                    "Fold audited RTV texture dimensions and zero fetch biases")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DEFINE_BOOL(ch2k8_rtv_texture_signs,''')
+    text = replace_once(text, '    for (uint32_t slot = 0; slot < ch2k8::kRtvTextureSigns.size(); ++slot) {',
+                        '''    bool static_fetch = REXCVAR_GET(ch2k8_rtv_texture_fetch);
+    for (uint32_t slot = 0; slot < ch2k8::kRtvTextureSigns.size(); ++slot) {''')
+    text = replace_once(text, '      if (base_page == 0 && mip_page == 0) return modification;\n    }\n'
+                              '    modification.pixel.native_pixel_state = ch2k8::kRtvStaticTextureSigns;',
+                        '''      if (base_page == 0 && mip_page == 0) return modification;
+      static_fetch = static_fetch && fetch.dimension == xenos::DataDimension::k2DOrStacked &&
+                     !fetch.stacked &&
+                     fetch.dword_2 == ch2k8::kRtvTextureSizes[slot] &&
+                     fetch.lod_bias == 0 && fetch.exp_adjust == 0;
+    }
+    modification.pixel.native_pixel_state = static_fetch ? ch2k8::kRtvStaticTextureFetch
+                                                        : ch2k8::kRtvStaticTextureSigns;''')
+    return replace_once(text, '''  if (translation.is_valid() && shader.type() == xenos::ShaderType::kPixel &&
+      DxbcShaderTranslator::Modification(translation.modification()).pixel.native_pixel_state ==
+          ch2k8::kRtvStaticTextureSigns) {''', '''  const auto native_state = DxbcShaderTranslator::Modification(translation.modification()).pixel.native_pixel_state;
+  if (translation.is_valid() && shader.type() == xenos::ShaderType::kPixel &&
+      native_state == ch2k8::kRtvStaticTextureFetch) {
+    REXGPU_INFO("CH2K8 RTV static texture fetch specialization translated shader {:016X}",
+                shader.ucode_data_hash());
+  } else if (translation.is_valid() && shader.type() == xenos::ShaderType::kPixel &&
+             native_state == ch2k8::kRtvStaticTextureSigns) {''')
 
 
 def patch_pipeline_storage_flush(text):
@@ -445,6 +518,13 @@ def prepare_native_shaders(source):
         'include/rex/graphics/pipeline/shader/dxbc_translator.h':patch_header_v8,
         'src/graphics/d3d12/pipeline_cache.cpp':patch_pipeline_v8,
     })
+    previous_pipeline = {'src/graphics/d3d12/pipeline_cache.cpp': patch_pipeline_root_signature}
+    initial_rtv_texture_signs = {
+        'src/graphics/d3d12/pipeline_cache.cpp': patch_pipeline_rtv_texture_signs,
+    }
+    logged_rtv_texture_signs = {
+        'src/graphics/d3d12/pipeline_cache.cpp': patch_pipeline_rtv_texture_signs_logging,
+    }
     changes = {}
     for relative, patch in functions.items():
         original = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:'+relative], text=True)
@@ -456,8 +536,13 @@ def prepare_native_shaders(source):
         storage_flush = patch_pipeline_storage_flush(original) if relative=='src/graphics/d3d12/pipeline_cache.cpp' else expected
         geometry_initial=previous.replace('REXCVAR_DEFINE_BOOL(ch2k8_native_vertex_fetch, true,','REXCVAR_DEFINE_BOOL(ch2k8_native_vertex_fetch, false,').replace('Specialize vertex byte order, index conversion and read-only memory binding','Specialize common vertex stream byte order per draw')
         older = (version[relative](original) for version in
-                 (preceding, version4, version5, initial_v6, version7, version8)
+                 (preceding, version4, version5, initial_v6, version7, version8,
+                  previous_pipeline, initial_rtv_texture_signs, logged_rtv_texture_signs)
                  if relative in version)
+        if relative == 'src/graphics/d3d12/pipeline_cache.cpp':
+            from prepare_native_draw_reuse_sdk import patch_draw_reuse_pipeline
+            if path.read_text() == patch_draw_reuse_pipeline(expected):
+                expected = patch_draw_reuse_pipeline(expected)
         if path.read_text() not in (original, *older, intermediate, geometry_initial, previous.replace('REXCVAR_DEFINE_BOOL(ch2k8_native_full_write, true,', 'REXCVAR_DEFINE_BOOL(ch2k8_native_full_write, false,'), previous.replace('REXCVAR_DEFINE_BOOL(ch2k8_native_depth_state, true,', 'REXCVAR_DEFINE_BOOL(ch2k8_native_depth_state, false,'), previous, parallel, storage_flush, expected):
             raise ValueError('Unreviewed shader SDK changes: '+relative)
         changes[path] = expected

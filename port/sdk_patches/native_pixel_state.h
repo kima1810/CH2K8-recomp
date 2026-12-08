@@ -3,6 +3,18 @@
 #include <array>
 
 namespace rex::graphics::ch2k8 {
+// RTV uses the full-write bit on its own. No packed ROV state uses this value.
+constexpr uint32_t kRtvStaticTextureSigns = 0x8000u;
+// Low value 4 would encode MSAA mode 3, which PackPixelState rejects.
+constexpr uint32_t kRtvStaticTextureFetch = 0x8004u;
+constexpr uint64_t kRtvTextureSignsShader = UINT64_C(0x034B7FAD4F7D94A6);
+constexpr std::array<uint8_t, 3> kRtvTextureSigns{0x3F, 0, 0};
+constexpr std::array<uint32_t, 3> kRtvTextureSizes{
+    (359u << 13) | 639u, (511u << 13) | 511u, (359u << 13) | 639u};
+constexpr bool HasRtvStaticTextureSigns(uint32_t state) {
+  return state == kRtvStaticTextureSigns || state == kRtvStaticTextureFetch;
+}
+
 // [CONFIRMED] Exact per-draw values, carried in the shader translation key.
 // No shader hash, observed scene, or assumed game-wide state is used.
 constexpr uint32_t kPixelFlagMask = 0xFu << 6;
@@ -80,7 +92,11 @@ constexpr uint32_t PackPixelState(uint32_t samples, uint32_t flags,
   return (raw+1u)|(full_write?0x8000u:0u);
 }
 constexpr uint32_t PixelRaw(uint32_t state) {return (state&0x7FFFu) ? (state&0x7FFFu)-1u : 0u;}
-constexpr bool PixelStateEnabled(uint32_t state) {return (state&0x7FFFu)!=0;}
+constexpr bool PixelStateEnabled(uint32_t state) {
+  return (state & 0x7FFFu) != 0 && state != kRtvStaticTextureFetch;
+}
+static_assert(!PixelStateEnabled(kRtvStaticTextureSigns));
+static_assert(!PixelStateEnabled(kRtvStaticTextureFetch));
 constexpr bool FullWrite(uint32_t state) {return PixelStateEnabled(state) && (state&0x8000u);}
 constexpr uint32_t PixelFlags(uint32_t state, uint32_t depth=0) {
   return (((PixelRaw(state)>>2)&15u)<<6)|DepthFlags(depth);

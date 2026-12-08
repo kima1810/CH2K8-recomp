@@ -52,6 +52,8 @@ int main() {
  }
  if(full_keys.size()!=49152) return 9;
  if(PackPixelState(3,0)!=0 || PixelStateEnabled(0) || FullWrite(0x8000)) return 17;
+ if(PixelStateEnabled(kRtvStaticTextureFetch) || FullWrite(kRtvStaticTextureFetch) ||
+    !HasRtvStaticTextureSigns(kRtvStaticTextureFetch) || !HasRtvStaticTextureSigns(kRtvStaticTextureSigns)) return 18;
  unsigned interpolation_checks=0;
  for(unsigned mask=0;mask<65536;++mask) for(unsigned pattern=0;pattern<8;++pattern) {
   const unsigned choices[]={0u,65535u,0xAAAAu,0x5555u,0xFF00u,0x00FFu,mask*1664525u,mask*1013904223u};
@@ -129,21 +131,40 @@ def test_pinned_shader_patches_and_atomic_rejection(tmp_path, monkeypatch):
     assert all(p.read_bytes()==value for p,value in before.items())
 
 
-@pytest.mark.parametrize('state,flag',[('baseline','--no-ch2k8_native_pixel_state'),('optimized','--ch2k8_native_pixel_state')])
-def test_bounded_capture_configuration(tmp_path,state,flag):
+@pytest.mark.parametrize('state,flag,fixed_demo', [
+    ('baseline', '--no-ch2k8_native_pixel_state', False),
+    ('optimized', '--ch2k8_native_pixel_state', False),
+    ('baseline', '--no-ch2k8_native_pixel_state', True),
+])
+def test_bounded_capture_configuration(tmp_path, state, flag, fixed_demo):
     shell=shutil.which('powershell.exe')
     if not shell:pytest.skip('Requires PowerShell')
     disc=tmp_path/'disc with spaces';disc.mkdir();(disc/'default.xex').touch()
     exe=tmp_path/'unused exe.exe';exe.touch()
     command=[shell,'-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'tools/capture_gpu_workload.ps1'),'-ValidateOnly',
              '-Executable',str(exe),'-RenderDoc',str(exe),'-GameData',str(disc),'-ShaderState',state]
+    if fixed_demo:
+        command += ['-FixedBootDemo', '-RenderTargetPath', 'rtv-extent']
     result=subprocess.run(command,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     config=json.loads(result.stdout)
-    assert flag in config['arguments'] and '--render_target_path_d3d12=rov' in config['arguments']
-    assert config['duration_seconds']==200 and not config['matched_scene']
+    arguments = config['arguments']
+    assert flag in arguments
+    if fixed_demo:
+        assert '--render_target_path_d3d12=rtv' in arguments
+        assert '--execute_unclipped_draw_vs_on_cpu' in arguments
+        assert '--ch2k8_fixed_boot_demo' in arguments
+        assert '--ch2k8_gpu_capture_delay=4' in arguments
+        assert config['capture_delay_origin'] == 'held_tipoff'
+        assert config['requested_boot_demo_matchup'] == 'duke_vs_north_carolina'
+        assert config['boot_demo_matchup_verified'] is False
+    else:
+        assert '--render_target_path_d3d12=rov' in arguments
+        assert '--ch2k8_fixed_boot_demo' not in arguments
+        assert config['capture_delay_origin'] == 'runtime_setup'
+    assert config['duration_seconds'] == (65 if fixed_demo else 200) and not config['matched_scene']
     assert not Path(config['run_root']).exists()
-    bad=subprocess.run(command+['-DurationSeconds','130'],capture_output=True,text=True)
+    bad=subprocess.run(command+['-DelaySeconds','120','-DurationSeconds','130'],capture_output=True,text=True)
     assert bad.returncode != 0 and 'exceed capture delay' in bad.stderr
 
 
