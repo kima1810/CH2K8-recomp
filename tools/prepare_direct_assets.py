@@ -8,7 +8,7 @@ def prepare_direct(root):
     # Shared validation helpers do not assemble asset binaries in this path.
     from loose_assets import FolderSnapshot,digest,fnv64,validate_dds,write_map
     from xbox_asset_edits import augment_manifest,SourceReader
-    from xbox_texture import export_dds,describe,FORMATS
+    from xbox_texture import export_dds,describe,FORMATS,PLAIN
     root=Path(root).resolve();snapshot=FolderSnapshot(root);folder=DirectFolder(root);manifest=augment_manifest(root,folder.manifest)
     catalog=[];identities={};stamps={};known_paths=set();reader=SourceReader(root,folder.manifest)
     state=root/'_runtime/validation.json'
@@ -32,9 +32,11 @@ def prepare_direct(root):
                 kind,blocks=reader.blocks(dict(bank=entry['hash'],record=index));original=export_dds(blocks[0],blocks[1] if len(blocks)>1 else None);info=describe(blocks[0],blocks[1] if len(blocks)>1 else None)
                 validate_dds(path.read_bytes(),info);key=(info['width'],info['height'],info['format'],fnv64(original[128:]))
             if key in identities and identities[key]!=checksum:raise ValueError('Conflicting native DDS identities')
+            if key not in identities and checksum!=texture['sha256'] and key[2] in PLAIN:raise ValueError('Uncompressed textures can be exported but not replaced yet; restore the original texture.dds')
             if key not in identities and checksum!=texture['sha256']:catalog.append('\t'.join(map(str,[*key,relative])))
             identities[key]=checksum
     extras,pcm=reader.native_edits(export_dds,skip_paths=known_paths);reverse={code:fmt for fmt,(code,bpp) in FORMATS.items()}
+    if any(extra['original'][84:88] not in reverse for extra in extras):raise ValueError('Uncompressed textures can be exported but not replaced yet; restore the original texture.dds')
     for extra in extras:
         import struct
         original=extra['original'];height,width=struct.unpack_from('<II',original,12);fmt=reverse[original[84:88]];validate_dds(extra['data'],dict(width=width,height=height,format=fmt))

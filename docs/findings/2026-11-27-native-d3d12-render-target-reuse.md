@@ -314,6 +314,40 @@ scopes. Split its remaining cost between constant uploads and
 descriptor rebuilds before tuning it further. Texture timing was
 flat, so another pass over the same transition checks has low priority.
 
+### Persistent draw constants
+
+The opt-in D3D12 allocator keeps unchanged constant buffers and bindless
+index tables across frames. Dirty register writes still invalidate the
+affected float banks. Descriptor and sampler-heap changes invalidate the
+tables. Each replaced slot retires behind the current submission fence.
+Empty bindings share a zero buffer, and the existing upload pool handles
+oversized requests and unavailable slots.
+
+The first `-ConstantBuffers compare` run
+(`20261208-143650-651-gpu-d3d12-rtv-extent`) held the draw-reuse batch
+enabled in both modes. Frame retention barely changed the number of
+uploads or descriptor rebuilds. Existing counters showed about 156,600
+float uploads per second in the held scene. The follow-up added a
+bounded, byte-exact cache for packed float payloads. It can reuse a GPU
+address while in flight because a hit leaves the contents immutable.
+
+| Metric | Pool reference | Persistent buffers and payload reuse |
+| --- | ---: | ---: |
+| Constant upload MB/frame | 5.76 | 5.22 |
+| Constant uploads/frame | 4,350 | 4,030 |
+| Descriptor rebuilds/frame | 690 | 690 |
+| Sampled binding preparation | 202 ns | 363 ns |
+| Graphics-thread CPU ms/frame | 6.34 | 7.18 |
+| Median phase guest p99 submission interval | 20.47 ms | 23.25 ms |
+
+The second Release comparison used 840 reference and 960 reuse
+frames in seconds 32–77 of `20261208-143958-481-gpu-d3d12-rtv-extent`.
+All 16 readbacks contained rendered output. The cache cut uploaded
+constant bytes by 9.5%, and CPU time and slow-frame timing regressed.
+The launcher keeps the upload-pool reference. This result favors moving
+to the measured cost of live geometry uploads over further tuning of
+this CPU payload cache.
+
 ## Gamma render-target dump experiments
 
 The clean held-tipoff profile contained 777 compute dispatches totaling

@@ -83,3 +83,42 @@
 # all 21 wrappers in [8471B068,8471B118) finds only these two missing entries.
 0x8471B0A8 = { size = 8 }  # zero r3 -> 84718B80; runtime-observed
 0x8471B0B0 = { size = 8 }  # zero r3 -> 84718B90; verified sibling
+
+# [CONFIRMED] Log 003 and log 005 fatal when backing out of the settings menu.
+# Runtime memory read: lis/addi 8565CC80, lwz r3,0x20C(r11), blr; 84CA89A8 is
+# the next entry. Only reached through the pointer list at 8555F4C8, whose other
+# six slots are registered. sub_84CA88F8 stores the same field offset.
+# See docs/findings/2026-11-04-settings-menu-getter.md.
+0x84CA8998 = { size = 16 }
+
+# [CONFIRMED] Log ch2k8-20261108-191915-7204 fatals after changing half length.
+# Runtime memory read: lis/addi 8565CC80, lwz r3,0x210(r11), blr; 84CA8B70 is
+# the next entry. Only reached through the pointer list entry at 8555F52C; no
+# other slot near it is missing. Twin of 84CA8998 beside sub_84CA8AC0.
+# See docs/findings/2026-11-04-settings-menu-getter.md.
+0x84CA8B60 = { size = 16 }
+
+# [CONFIRMED] Quick Game: after the final buzzer and the post-game profile
+# autosave, the game fatals on unregistered 84C945E8. Its only reference is the
+# event-1 list {1, 84C945E8, 0} at .rdata 8215A7F4, in the event map 8215A83C of
+# SlideOnNav_PauseMenu_EndOfGameBase. Original body: lis/addi 85D09D24, stores
+# zero to +0 and +4, then b 84C7B900; mflr at 84C94600 starts the next entry.
+# See docs/findings/2026-11-10-end-of-game-menu-callback.md.
+0x84C945E8 = { size = 24 }
+
+# [CONFIRMED] Same kind of reference: the event-6 list {3, 84C6E378, 0} at
+# .rdata 82147490 (event map 821474A8 of LegacyMainMenu) points to a lone blr. The previous word is the unconditional
+# b ending the prior function; zero padding follows. Structurally verified
+# sibling, not runtime-observed.
+0x84C6E378 = { size = 4 }
+
+# [CONFIRMED] Legacy: answering YES to "Watch 2K Sports College Hoops
+# Tonight?" fatals on unregistered 84BABCB0 (LR 84D1C2A0, the indirect getter
+# call in the type-1 case of the dispatch switch there). It is the second of
+# three stride-12 records {fn, 1, 1} at .data 855FDE44 / 855FDE50 / 855FDE5C
+# whose getters are li r3,0 / li r3,1 / li r3,2, each then b 84C11620. The
+# first (84BABCA8) was already registered. With 84BABCB0 listed, YES plays the
+# whole show and returns to the schedule. 84BABCB8 is the structurally
+# identical third entry, not runtime-observed. 8 bytes each.
+0x84BABCB0 = { size = 8 }
+0x84BABCB8 = { size = 8 }

@@ -366,6 +366,26 @@ def summarize_draw_reuse(log, comparison):
     return modes
 
 
+def summarize_constant_buffers(log, comparison):
+    modes = summarize_draw_reuse(log, comparison)
+    names = {'refresh': 'reference', 'retain': 'reuse'}
+    phases = {phase['phase']: names[phase['mode']] for phase in comparison['phases']}
+    records = re.finditer(
+        r'CH2K8 constant phase: phase=(\d+) bytes=(\d+) uploads=(\d+) '
+        r'descriptors=(\d+) persistent=(\d+)$', log, flags=re.M)
+    keys = ('constant_bytes', 'constant_uploads', 'descriptor_rebuilds', 'persistent_uploads')
+    for record in records:
+        mode = phases.get(int(record[1]))
+        if mode:
+            totals = modes[mode].setdefault('constant_buffers', dict.fromkeys(keys, 0))
+            for key, value in zip(keys, record.groups()[1:]):
+                totals[key] += int(value)
+    for mode in modes.values():
+        for key, total in mode.get('constant_buffers', {}).items():
+            mode[key + '_per_frame'] = total / mode['frames']
+    return modes
+
+
 def summarize_run(root, start=None, end=None, reference_run=None):
     root = Path(root)
     metadata = json.loads((root/'run.json').read_text(encoding='utf-8-sig'))
@@ -395,6 +415,7 @@ def summarize_run(root, start=None, end=None, reference_run=None):
               'vertex_residency': metadata.get('vertex_residency'),
               'native_primitives': metadata.get('native_primitives'),
               'draw_reuse': metadata.get('draw_reuse'),
+              'constant_buffers': metadata.get('constant_buffers'),
               'rtv_texture_signs': metadata.get('rtv_texture_signs'),
               'shared_invalidation_pages': metadata.get('shared_invalidation_pages'),
               'sparse_allocation_mib': metadata.get('sparse_allocation_mib'),
@@ -535,7 +556,11 @@ def summarize_run(root, start=None, end=None, reference_run=None):
             for variant in ('fast', 'slow'):
                 words = totals[variant+'_words']
                 totals[variant+'_ns_per_word'] = totals[variant+'_ns']/words if words else None
-        if metadata.get('draw_reuse') == 'compare':
+        if metadata.get('constant_buffers') == 'compare':
+            comparison = summarize_page_refresh_comparison(
+                log, frames, begun, start, end, window_video_memory)
+            result['constant_buffer_comparison'] = summarize_constant_buffers(log, comparison)
+        elif metadata.get('draw_reuse') == 'compare':
             comparison = summarize_page_refresh_comparison(
                 log, frames, begun, start, end, window_video_memory)
             result['draw_reuse_comparison'] = summarize_draw_reuse(log, comparison)

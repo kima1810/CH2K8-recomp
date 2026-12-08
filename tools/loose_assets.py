@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 
 from ch2k8_archive import open_archive, load_names
-from xbox_texture import export_dds, apply_dds, describe
+from xbox_texture import export_dds, apply_dds, describe, PLAIN
 
 _codec = None
 for _path in [Path(__file__).resolve().parents[1]/'ch2k8_asset_codec.dll', Path(__file__).resolve().parents[1]/'port/out/build/win-amd64-vulkan/ch2k8_asset_codec.dll']:
@@ -429,6 +429,7 @@ def prepare(root):
             if key in identities and identities[key]!=signature:
                 raise ValueError(f'Ambiguous DDS replacements for identical source pixels: {path}')
             if key not in identities and signature!=t['sha256']:
+                if info['format'] in PLAIN:raise ValueError(f'{path}: '+'Uncompressed textures can be exported but not replaced yet; restore the original texture.dds')
                 catalog.append('\t'.join(map(str,[info['width'],info['height'],info['format'],t['identity'],path])))
             identities[key]=signature
         for b in layout.get('blocks',[]):
@@ -499,6 +500,7 @@ def prepare(root):
         extra_dds,pcm=SourceReader(root,original_manifest).native_edits(export_dds)
         from xbox_texture import FORMATS
         reverse={code:fmt for fmt,(code,size) in FORMATS.items()}
+        if any(extra['original'][84:88] not in reverse for extra in extra_dds):raise ValueError('Uncompressed textures can be exported but not replaced yet; restore the original texture.dds')
         for extra in extra_dds:
             old=extra['original'];h,w=struct.unpack_from('<II',old,12);fmt=reverse[old[84:88]]
             validate_dds(extra['data'],dict(width=w,height=h,format=fmt))
@@ -603,7 +605,13 @@ def validate_dds(dds, original):
     mips=max(mips,1)
     pf,flags=struct.unpack_from('<II',dds,76)
     caps2=struct.unpack_from('<I',dds,112)[0]
-    from xbox_texture import FORMATS
+    from xbox_texture import FORMATS,PLAIN
+    if original['format'] in PLAIN:
+        # Plain textures are export-only: the native replacement loader (native_dds.h) is BC-only.
+        bpp,flags,bits,*masks=PLAIN[original['format']]
+        if (w,h)!=(original['width'],original['height']) or len(dds)!=128+w*h*bpp or dds[80:108]!=struct.pack('<7I',flags,0,bits,*masks) or caps2:
+            raise ValueError('Uncompressed textures can be exported but not replaced yet; restore the original texture.dds')
+        return w,h,1
     fourcc,bpp=FORMATS[original['format']]
     if not 1<=w<=8192 or not 1<=h<=8192 or w%4 or h%4 or depth not in (0,1) or caps2 or pf!=32 or flags!=4 or dds[84:88]!=fourcc:
         raise ValueError('DDS must be a supported 2D BC texture with the original format')
