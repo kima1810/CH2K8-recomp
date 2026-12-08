@@ -348,6 +348,36 @@ The launcher keeps the upload-pool reference. This result favors moving
 to the measured cost of live geometry uploads over further tuning of
 this CPU payload cache.
 
+### Direct packet and RTV preparation
+
+The D3D12 command path can decode a complete contiguous DMA draw without
+building the legacy index metadata. It still writes all draw registers
+and keeps the existing predication, query behavior and failure reporting.
+For non-tessellated, non-exporting auto-indexed triangle and line draws,
+it supplies the native primitive result directly.
+
+On RTV, this path uses the verified repeated-ownership shortcut and
+can leave matching output-merger targets bound when their resource
+states are already correct. Nonmatches use the original target setup.
+`-NativeCommandPath compare` alternates the batch in the held demo
+without changing the other renderer policies.
+
+The first pass did not show a CPU gain, and no direct linear texture
+copies or cancellable reverse transitions were observed in the measured
+window. Those experiments were removed before the final comparison.
+
+In Release run `20261208-150806-005-gpu-d3d12-rtv-extent`, the native
+phases in seconds 32–77 skipped legacy metadata for 2.76 million DMA
+packets, produced 4,800 auto-indexed results directly, and reused 2.76
+million already-ready target bindings. Graphics-thread CPU time fell
+from 5.77 to 5.62 ms/frame. The median phase guest p99 submission
+interval rose from 19.06 to 21.51 ms. Shared-buffer traffic was flat.
+All 16 readbacks rendered. Cross-mode differences were 24–45 pixels
+out of 921,600 with a maximum channel delta of 4; same-mode pairs
+varied by 18–44 pixels and up to 6 channel levels. The experiment
+remains independently selectable while exact parity and frame pacing
+are unresolved.
+
 ## Gamma render-target dump experiments
 
 The clean held-tipoff profile contained 777 compute dispatches totaling

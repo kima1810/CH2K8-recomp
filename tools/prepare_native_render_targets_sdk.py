@@ -436,19 +436,26 @@ def prepare_native_render_targets(source):
         for variant in previous:
             expected = patch(variant)
             if name == D3D12:
+                from prepare_native_command_path_sdk import patch_native_targets
                 final = patch_gamma_resolve(patch_d3d12_resolve_upload_source(expected))
                 supported = (variant, expected, patch_d3d12_v1(variant),
                              patch_d3d12_resolve_upload_source(expected),
                              patch_gamma_resolve_v1(patch_d3d12_resolve_upload_source(expected)),
                              patch_gamma_resolve_v2(patch_d3d12_resolve_upload_source(expected)),
-                             final)
+                             final, patch_native_targets(final))
             elif name == D3D12_HEADER:
+                from prepare_native_command_path_sdk import patch_native_targets_header
                 final = expected
-                supported = (variant, patch_gamma_resolve_header_v1(variant), expected)
+                supported = (variant, patch_gamma_resolve_header_v1(variant), expected,
+                             patch_native_targets_header(expected))
             else:
                 final = expected
                 supported = (variant, expected)
             if current in supported:
+                if name == D3D12 and current == patch_native_targets(final):
+                    final = current
+                if name == D3D12_HEADER and current == patch_native_targets_header(final):
+                    final = current
                 updated[path] = final
                 break
         else:

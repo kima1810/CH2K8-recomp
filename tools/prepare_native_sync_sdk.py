@@ -437,6 +437,10 @@ def prepare_sync(source):
         prior_scratch = patch_d3d12_waits_v4(attributed) if kind == 'd3d12' else expected
         final = expected
         prior_finals = ()
+        if kind == 'common':
+            from prepare_native_command_path_sdk import patch_native_pm4
+            if path.read_text(encoding='utf-8') == patch_native_pm4(expected):
+                final = patch_native_pm4(expected)
         if kind == 'd3d12':
             from prepare_native_assets_sdk import patch_d3d12_draw_upload_sources
             from prepare_page_refresh_compare_sdk import patch_page_refresh_comparison
@@ -448,6 +452,7 @@ def prepare_sync(source):
             from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_processor,
                                                              patch_native_float_payload_processor)
             from prepare_live_geometry_sdk import patch_live_geometry_processor
+            from prepare_native_command_path_sdk import patch_native_command_processor
             previous_final = patch_d3d12_draw_upload_sources(expected)
             staged_uploads = patch_vertex_upload_submission(previous_final)
             prior_finals = (previous_final, staged_uploads)
@@ -459,8 +464,10 @@ def prepare_sync(source):
             draw_reuse = patch_draw_reuse_processor(native_primitives)
             constants = patch_native_constant_buffers_processor(draw_reuse)
             float_payloads = patch_native_float_payload_processor(constants)
+            live_geometry = patch_live_geometry_processor(float_payloads)
             if current in (native_draw, vertex_residency, native_primitives, draw_reuse,
-                           constants, float_payloads, patch_live_geometry_processor(float_payloads)):
+                           constants, float_payloads, live_geometry,
+                           patch_native_command_processor(live_geometry)):
                 final = current
         if path.read_text(encoding='utf-8') not in (previous,patch_sync_v1(previous,kind),attributed,prior_waits,prior_readbacks,prior_fences,prior_scratch,patch_sync_progress(previous,kind),expected,*prior_finals,final):
             raise ValueError('Unreviewed synchronization source: '+relative)
@@ -476,11 +483,14 @@ def prepare_sync(source):
     from prepare_native_draw_reuse_sdk import patch_draw_reuse_header
     from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_header,
                                                      patch_native_float_payload_header)
+    from prepare_native_command_path_sdk import patch_native_command_header
     vertex_residency = patch_vertex_residency_header(expected)
     current = path.read_text(encoding='utf-8')
     draw_reuse = patch_draw_reuse_header(vertex_residency)
     constants = patch_native_constant_buffers_header(draw_reuse)
-    if current in (vertex_residency, draw_reuse, constants, patch_native_float_payload_header(constants)):
+    float_payloads = patch_native_float_payload_header(constants)
+    if current in (vertex_residency, draw_reuse, constants, float_payloads,
+                   patch_native_command_header(float_payloads)):
         expected = current
     if path.read_text(encoding='utf-8') not in (original, prior_header, prior_scratch_header, expected):
         raise ValueError('Unreviewed synchronization source: '+relative)
