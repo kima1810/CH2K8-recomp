@@ -480,3 +480,43 @@ of 3. Same-mode pairs varied by 24–42 pixels and up to 4 channel levels.
 The comparison did not establish byte-identical output or displayed
 FPS. The fetch-mask shortcut is in the standard path. Cross-frame
 reuse retains the reference launcher default pending graphical parity.
+
+## Moving geometry and speculative invalidation
+
+In moving Butler at Western Carolina gameplay, 22,171 of 31,776
+recurring sampled reference uploads (69.8%) had unchanged page contents.
+The other 9,605 changed. The existing policy evicted 2.29 million
+watched vertex pages outside actual write ranges versus 91,777 within
+those ranges. The page digests were diagnostic only.
+
+An experiment kept stable neighboring pages watched. It reduced vertex
+uploads from 6.87 to 6.64 MB/frame but increased fault callbacks by 3.6%,
+vertex copy commands from 118.7 to 121.7/frame, and graphics-thread time
+from 5.60 to 5.70 ms/frame. It was removed. The results use seconds
+125–200 of `20261208-145012-717-gpu-d3d12-rtv-extent`.
+
+The narrower batch keeps the original invalidation rules. It lets
+guest index fetches reuse previously watched vertex pages in the
+existing D3D12 shared buffer. Ordinary vertex fetch writes invalidate
+residency on a type, address, or size change. The shader still receives
+the full fetch state, including endian and padding changes. Use
+`-StockDemo -VertexResidency compare` to compare the batch with the
+original frame-refresh policy during moving play.
+
+The Release comparison used 840 moving gameplay frames per policy in
+seconds 125–185 of `20261208-145504-574-gpu-d3d12-rtv-extent`, with
+UT Arlington at Duquesne and the stock camera and AI active.
+
+| Metric | Frame refresh | Geometry retention |
+| --- | ---: | ---: |
+| Vertex uploads MB/frame | 12.64 | 6.48 |
+| Shared-buffer uploads MB/frame | 13.72 | 7.54 |
+| Vertex copy commands/frame | 150.3 | 84.9 |
+| Graphics-thread CPU ms/frame | 5.82 | 4.71 |
+| Median phase guest p99 interval | 30.67 ms | 19.85 ms |
+
+All 14 native readbacks rendered. The comparison measures the batch
+against frame refresh, including the previously implemented vertex
+retention. It does not isolate the two new changes or establish
+displayed FPS, frame-exact parity, or live mod behavior. Launcher
+defaults remain on the existing policy.

@@ -447,6 +447,7 @@ def prepare_sync(source):
             from prepare_native_draw_reuse_sdk import patch_draw_reuse_processor
             from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_processor,
                                                              patch_native_float_payload_processor)
+            from prepare_live_geometry_sdk import patch_live_geometry_processor
             previous_final = patch_d3d12_draw_upload_sources(expected)
             staged_uploads = patch_vertex_upload_submission(previous_final)
             prior_finals = (previous_final, staged_uploads)
@@ -457,8 +458,9 @@ def prepare_sync(source):
             native_primitives = patch_native_primitive_processor(vertex_residency)
             draw_reuse = patch_draw_reuse_processor(native_primitives)
             constants = patch_native_constant_buffers_processor(draw_reuse)
+            float_payloads = patch_native_float_payload_processor(constants)
             if current in (native_draw, vertex_residency, native_primitives, draw_reuse,
-                           constants, patch_native_float_payload_processor(constants)):
+                           constants, float_payloads, patch_live_geometry_processor(float_payloads)):
                 final = current
         if path.read_text(encoding='utf-8') not in (previous,patch_sync_v1(previous,kind),attributed,prior_waits,prior_readbacks,prior_fences,prior_scratch,patch_sync_progress(previous,kind),expected,*prior_finals,final):
             raise ValueError('Unreviewed synchronization source: '+relative)
