@@ -417,10 +417,7 @@ def prepare_native_gpu(source):
         geometry_legacy=patch_sync(patch_backend_geometry_v1(original,'d3d12'),'d3d12') if '/d3d12/' in relative else expected
         pre_wait_variants = ()
         if '/d3d12/' not in relative and '/vulkan/' not in relative:
-            from prepare_native_command_path_sdk import patch_native_pm4
             pre_wait_variants = (patch_sync_progress(expected, 'common'),)
-            if current == patch_native_pm4(with_sync):
-                expected = current
         if '/d3d12/' in relative:
             from prepare_native_assets_sdk import patch_d3d12_draw_upload_sources
             from prepare_page_refresh_compare_sdk import patch_page_refresh_comparison
@@ -432,7 +429,6 @@ def prepare_native_gpu(source):
             from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_processor,
                                                              patch_native_float_payload_processor)
             from prepare_live_geometry_sdk import patch_live_geometry_processor
-            from prepare_native_command_path_sdk import patch_native_command_processor
             attributed_uploads = patch_d3d12_draw_upload_sources(with_sync)
             staged_uploads = patch_vertex_upload_submission(attributed_uploads)
             page_refresh = patch_page_refresh_comparison(staged_uploads)
@@ -442,11 +438,9 @@ def prepare_native_gpu(source):
             draw_reuse = patch_draw_reuse_processor(native_primitives)
             constants = patch_native_constant_buffers_processor(draw_reuse)
             float_payloads = patch_native_float_payload_processor(constants)
-            live_geometry = patch_live_geometry_processor(float_payloads)
             if current in (attributed_uploads, staged_uploads, page_refresh, native_draw,
                            vertex_residency, native_primitives, draw_reuse,
-                           constants, float_payloads, live_geometry,
-                           patch_native_command_processor(live_geometry)):
+                           constants, float_payloads, patch_live_geometry_processor(float_payloads)):
                 expected = current
             pre_cull = patch_backend_float_pack(original, 'd3d12')
             pre_wait_variants = tuple(patch_sync_attribution(patch(original, 'd3d12'), 'd3d12')

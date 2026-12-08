@@ -35,8 +35,8 @@ whole run. The worktree already covers that common packet path.
 
 ## Implementation
 
-The specialization lives in the SDK preparation step and is disabled
-by default. D3D12 RTV is the only caller that can request it. Eligibility
+The specialization lives in the SDK preparation step. The launcher enables it
+for D3D12 native RTV. Eligibility
 requires a rasterizing, clipped 1× draw with color target zero active and
 the other color slots inactive. Depth or stencil can be active. The
 key includes the surface and target registers, all scissor and viewport
@@ -142,7 +142,8 @@ candidates** across the full run and logged zero mismatches. Native
 1280×720 readbacks showed live arena play and cutscenes. Demo matchups
 and camera angles differed, so this establishes a state-level check and
 a visual smoke test. Pixel parity across a complete match, replay and
-menu transitions remains open. Both switches stay opt-in.
+menu transitions remains open. The benchmark retains separate baseline, reuse
+and verification modes.
 
 ### Reborn and fallback checks
 
@@ -348,36 +349,6 @@ The launcher keeps the upload-pool reference. This result favors moving
 to the measured cost of live geometry uploads over further tuning of
 this CPU payload cache.
 
-### Direct packet and RTV preparation
-
-The D3D12 command path can decode a complete contiguous DMA draw without
-building the legacy index metadata. It still writes all draw registers
-and keeps the existing predication, query behavior and failure reporting.
-For non-tessellated, non-exporting auto-indexed triangle and line draws,
-it supplies the native primitive result directly.
-
-On RTV, this path uses the verified repeated-ownership shortcut and
-can leave matching output-merger targets bound when their resource
-states are already correct. Nonmatches use the original target setup.
-`-NativeCommandPath compare` alternates the batch in the held demo
-without changing the other renderer policies.
-
-The first pass did not show a CPU gain, and no direct linear texture
-copies or cancellable reverse transitions were observed in the measured
-window. Those experiments were removed before the final comparison.
-
-In Release run `20261208-150806-005-gpu-d3d12-rtv-extent`, the native
-phases in seconds 32–77 skipped legacy metadata for 2.76 million DMA
-packets, produced 4,800 auto-indexed results directly, and reused 2.76
-million already-ready target bindings. Graphics-thread CPU time fell
-from 5.77 to 5.62 ms/frame. The median phase guest p99 submission
-interval rose from 19.06 to 21.51 ms. Shared-buffer traffic was flat.
-All 16 readbacks rendered. Cross-mode differences were 24–45 pixels
-out of 921,600 with a maximum channel delta of 4; same-mode pairs
-varied by 18–44 pixels and up to 6 channel levels. The experiment
-remains independently selectable while exact parity and frame pacing
-are unresolved.
-
 ## Gamma render-target dump experiments
 
 The clean held-tipoff profile contained 777 compute dispatches totaling
@@ -481,3 +452,10 @@ medians were essentially stable, between 0.01348 and 0.01380 ms stock and
 The checked-in shader bytecode is generated from
 `port/sdk_patches/native_gamma_resolve.hlsl` with
 `fxc /T cs_5_1 /E main /O3`.
+
+
+The launcher enables ownership reuse independently of the experimental PM4 and
+output-merger shortcuts. Those shortcuts were removed after their controlled
+comparison failed to establish a frame-time improvement. If an SDK tree was
+prepared with that experimental bundle, rename that source directory and
+rebuild from the pinned SDK to clear the retired source edits.

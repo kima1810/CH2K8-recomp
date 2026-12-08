@@ -28,7 +28,6 @@ param(
     [ValidateSet('default','reference','optimized','compare')][string]$NativePrimitives = 'default',
     [ValidateSet('default','reference','optimized','compare')][string]$DrawReuse = 'default',
     [ValidateSet('default','reference','optimized','compare')][string]$ConstantBuffers = 'default',
-    [ValidateSet('default','reference','optimized','compare')][string]$NativeCommandPath = 'default',
     [ValidateSet('default','reference','optimized')][string]$NativeDrawRecording = 'default',
     [ValidateSet('default','reference','optimized')][string]$MemexportResidency = 'default',
     [ValidateSet(0,1,4,16,64)][int]$SharedInvalidationPages = 0,
@@ -61,8 +60,7 @@ $compareVertexResidency = $VertexResidency -eq 'compare'
 $compareNativePrimitives = $NativePrimitives -eq 'compare'
 $compareDrawReuse = $DrawReuse -eq 'compare'
 $compareConstantBuffers = $ConstantBuffers -eq 'compare'
-$compareNativeCommandPath = $NativeCommandPath -eq 'compare'
-$comparePageRefresh = $SharedPageRefresh -eq 'compare' -or $compareVertexResidency -or $compareNativePrimitives -or $compareDrawReuse -or $compareConstantBuffers -or $compareNativeCommandPath
+$comparePageRefresh = $SharedPageRefresh -eq 'compare' -or $compareVertexResidency -or $compareNativePrimitives -or $compareDrawReuse -or $compareConstantBuffers
 if (-not $PSBoundParameters.ContainsKey('DurationSeconds')) {
     if ($StockDemo) { $DurationSeconds = 225 }
     elseif ($compareIndexUploads -or $CompareGammaResolve -or $compareVertexUploads -or $comparePageRefresh) {
@@ -99,7 +97,7 @@ if ($StockDemo) {
     $arguments += '--ch2k8_output_capture_delay=55', '--ch2k8_output_capture_count=16', '--ch2k8_output_capture_interval=10'
 } elseif ($CompareGammaResolve) {
     $arguments += '--ch2k8_output_capture_delay=3', '--ch2k8_output_capture_count=22', '--ch2k8_output_capture_interval=1'
-} elseif ($compareVertexResidency -or $compareNativePrimitives -or $compareDrawReuse -or $compareConstantBuffers -or $compareNativeCommandPath) {
+} elseif ($compareVertexResidency -or $compareNativePrimitives -or $compareDrawReuse -or $compareConstantBuffers) {
     $arguments += '--ch2k8_output_capture_delay=4', '--ch2k8_output_capture_count=16', '--ch2k8_output_capture_interval=2'
 } elseif ($compareIndexUploads -or $compareVertexUploads -or $comparePageRefresh) {
     $arguments += '--ch2k8_output_capture_delay=4', '--ch2k8_output_capture_count=10', '--ch2k8_output_capture_interval=3'
@@ -216,17 +214,6 @@ if ($ConstantBuffers -ne 'default') {
         'compare' { '--ch2k8_compare_constant_buffers' }
     }
 }
-if ($NativeCommandPath -ne 'default') {
-    if ($backend -ne 'd3d12') { throw 'NativeCommandPath requires D3D12.' }
-    if ($compareNativeCommandPath -and ($compareConstantBuffers -or $compareDrawReuse -or $compareVertexResidency -or $compareNativePrimitives -or $SharedPageRefresh -eq 'compare')) {
-        throw 'NativeCommandPath compare requires fixed draw, residency, primitive and constant-buffer options.'
-    }
-    $arguments += switch ($NativeCommandPath) {
-        'reference' { '--no-ch2k8_native_command_path' }
-        'optimized' { '--ch2k8_native_command_path' }
-        'compare' { '--ch2k8_compare_native_command_path' }
-    }
-}
 if ($SharedInvalidationPages) {
     if ($backend -ne 'd3d12') { throw 'SharedInvalidationPages requires D3D12.' }
     $arguments += "--ch2k8_shared_invalidation_pages=$SharedInvalidationPages"
@@ -301,7 +288,6 @@ $configuration = [ordered]@{
     native_primitives = $NativePrimitives
     draw_reuse = $DrawReuse
     constant_buffers = $ConstantBuffers
-    native_command_path = $NativeCommandPath
     native_draw_recording = $NativeDrawRecording
     memexport_residency = $MemexportResidency
     rtv_texture_signs = $RtvTextureSigns

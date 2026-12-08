@@ -386,24 +386,6 @@ def summarize_constant_buffers(log, comparison):
     return modes
 
 
-def summarize_native_commands(log, comparison):
-    modes = {'reference' if mode == 'refresh' else 'native': values
-             for mode, values in comparison['modes'].items()}
-    phases = {phase['phase']: phase['mode'] for phase in comparison['phases']}
-    records = re.finditer(
-        r'CH2K8 native command phase: phase=(\d+) dma=(\d+) auto=(\d+) '
-        r'(?:barriers=\d+ textures=\d+ )?targets=(\d+)$', log, flags=re.M)
-    keys = ('dma_packets', 'auto_indexed_draws', 'bound_render_target_reuses')
-    for record in records:
-        phase = phases.get(int(record[1]))
-        if phase:
-            totals = modes['reference' if phase == 'refresh' else 'native'].setdefault(
-                'native_commands', dict.fromkeys(keys, 0))
-            for key, value in zip(keys, record.groups()[1:]):
-                totals[key] += int(value)
-    return modes
-
-
 def summarize_run(root, start=None, end=None, reference_run=None):
     root = Path(root)
     metadata = json.loads((root/'run.json').read_text(encoding='utf-8-sig'))
@@ -434,7 +416,6 @@ def summarize_run(root, start=None, end=None, reference_run=None):
               'native_primitives': metadata.get('native_primitives'),
               'draw_reuse': metadata.get('draw_reuse'),
               'constant_buffers': metadata.get('constant_buffers'),
-              'native_command_path': metadata.get('native_command_path'),
               'rtv_texture_signs': metadata.get('rtv_texture_signs'),
               'shared_invalidation_pages': metadata.get('shared_invalidation_pages'),
               'sparse_allocation_mib': metadata.get('sparse_allocation_mib'),
@@ -575,11 +556,7 @@ def summarize_run(root, start=None, end=None, reference_run=None):
             for variant in ('fast', 'slow'):
                 words = totals[variant+'_words']
                 totals[variant+'_ns_per_word'] = totals[variant+'_ns']/words if words else None
-        if metadata.get('native_command_path') == 'compare':
-            comparison = summarize_page_refresh_comparison(
-                log, frames, begun, start, end, window_video_memory)
-            result['native_command_comparison'] = summarize_native_commands(log, comparison)
-        elif metadata.get('constant_buffers') == 'compare':
+        if metadata.get('constant_buffers') == 'compare':
             comparison = summarize_page_refresh_comparison(
                 log, frames, begun, start, end, window_video_memory)
             result['constant_buffer_comparison'] = summarize_constant_buffers(log, comparison)

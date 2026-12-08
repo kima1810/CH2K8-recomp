@@ -23,7 +23,6 @@ from prepare_native_primitives_sdk import prepare_native_primitives
 from prepare_native_draw_reuse_sdk import prepare_native_draw_reuse
 from prepare_native_constant_buffers_sdk import prepare_native_constant_buffers
 from prepare_live_geometry_sdk import prepare_live_geometry
-from prepare_native_command_path_sdk import prepare_native_command_path
 
 PIN = 'bd833a2ab69d305f99ddf57418fc38ffec8af93d'
 
@@ -82,7 +81,6 @@ def prepare(source):
     prepare_native_draw_reuse(source)
     prepare_native_constant_buffers(source)
     prepare_live_geometry(source)
-    prepare_native_command_path(source)
     prepare_dispatch_diagnostics(source)
     # Windows Git may check out symlinks as small text files. Materialize only
     # libmspack's tracked file links, using the target recorded in Git and

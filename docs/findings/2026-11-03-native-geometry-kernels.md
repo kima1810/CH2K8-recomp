@@ -147,3 +147,22 @@ tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent -Visible -ShaderCompilati
 tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent -Visible -ShaderCompilation synchronous -GeometryBatch baseline
 tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent -Visible -ShaderCompilation synchronous -GeometryBatch optimized
 ```
+
+## December 8 moving-gameplay CPU profile
+
+A stock attract demo with normal AI and camera behavior saturated one game
+worker during a three-second CPU usage check. Its 800 instruction-pointer
+samples included 700 in the game executable. Matching PDB and source checksums
+attributed 629 of those 700 to the three geometry kernels above. The busiest
+sampled operations were 64-bit vector packing, vector unpacking, and vector
+stores. The next two functions on that worker were `847259D0` and `84723450`,
+with 37 and 25 samples. A separate worker had 57 samples in `84D1EF38`
+and used 0.42 CPU-seconds in the three-second window.
+
+The packer now places the byte-aligned and nibble-aligned fields with two
+byte shuffles and one shift. Clamping, NaN behavior, both destination halves
+and scratch state passed 317,848 differential vector cases. A paired replay of
+complete uninstrumented jobs under Release optimization checked identical
+PPC context and guest RAM. Median job time decreased by 3.27%, 2.49%, and
+0.52% respectively. Alternate unpack and store sequences gave no consistent
+gain and were dropped. These are CPU job timings.

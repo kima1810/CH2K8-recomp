@@ -6,28 +6,16 @@
 namespace rex::graphics::d3d12 {
 
 inline bool PrepareNativeIndexedPrimitive(const RegisterFile& regs,
-                                          PrimitiveProcessor::ProcessingResult& result,
-                                          bool allow_auto_index = false) {
+                                          PrimitiveProcessor::ProcessingResult& result) {
   const auto draw = regs.Get<reg::VGT_DRAW_INITIATOR>();
   const auto type = draw.prim_type;
   const bool strip = type == xenos::PrimitiveType::kTriangleStrip ||
                      type == xenos::PrimitiveType::kLineStrip;
   if ((!strip && type != xenos::PrimitiveType::kTriangleList &&
        type != xenos::PrimitiveType::kLineList) ||
-      !draw.num_indices ||
+      draw.source_select != xenos::SourceSelect::kDMA || !draw.num_indices ||
       (xenos::IsMajorModeExplicit(draw.major_mode, type) &&
        regs.Get<reg::VGT_OUTPUT_PATH_CNTL>().path_select == xenos::VGTOutputPath::kTessellationEnable)) {
-    return false;
-  }
-
-  if (draw.source_select == xenos::SourceSelect::kAutoIndex && allow_auto_index) {
-    result = {type, type, Shader::HostVertexShaderType::kVertex,
-              regs.Get<reg::VGT_HOS_CNTL>().tess_mode, draw.num_indices, draw.num_indices,
-              0, PrimitiveProcessor::ProcessedIndexBufferType::kNone, 0,
-              xenos::IndexFormat::kInt16, xenos::Endian::kNone, false, SIZE_MAX};
-    return true;
-  }
-  if (draw.source_select != xenos::SourceSelect::kDMA) {
     return false;
   }
 

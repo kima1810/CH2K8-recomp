@@ -79,6 +79,7 @@ def test_launcher_selects_native_or_accurate_targets(tmp_path, backend, path, ta
     assert synchronous == bounded
     assert ('--ch2k8_skip_empty_render_target_transfers' in arguments) == bounded
     assert ('--ch2k8_native_gamma_resolve' in arguments) == bounded
+    assert ('--ch2k8_repeat_render_targets' in arguments) == bounded
     assert ('--ch2k8_sparse_heap_mib=1' in arguments) == bounded
     assert ('--ch2k8_rtv_texture_signs' in arguments) == bounded
     assert ('--ch2k8_rtv_texture_fetch' in arguments) == bounded
