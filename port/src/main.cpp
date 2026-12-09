@@ -1,5 +1,6 @@
 #include "native_gpu_wait.h"
 #include "frame_pacing.h"
+#include "shader_startup.h"
 // ch2k8 - ReXGlue Recompiled Project
 //
 // Minimal app: boots the recompiled default.xex through the Xenos GPU plugin.
@@ -15,6 +16,7 @@
 #include <rex/runtime.h>
 #include <rex/filesystem.h>
 #include <rex/system/gpu_plugin.h>
+#include <rex/system/kernel_state.h>
 #include <rex/ui/presenter.h>
 #include <rex/ui/window.h>
 
@@ -135,6 +137,24 @@ public:
   }
 
 protected:
+  void OnConfigurePaths(rex::PathConfig& paths) override {
+    shader_cache_override_ = !REXCVAR_GET(cache_root).empty();
+    shader_cache_root_ = std::move(paths.cache_root);
+    // CH2K8 schedules the SDK's blocking warmup before handing launch back
+    // to ReXApp. An empty SDK path prevents the base app from loading twice.
+    paths.cache_root.clear();
+  }
+
+  void LaunchModule() override {
+    auto* graphics = runtime()->graphics_system();
+    if (!graphics || !rex::cvar::Query<bool>("store_shaders") ||
+        !shader_startup_.Start(*graphics, app_context(), imgui_drawer(),
+                               runtime()->kernel_state()->title_id(), shader_cache_root_,
+                               shader_cache_override_, [this] { ReXApp::LaunchModule(); })) {
+      ReXApp::LaunchModule();
+    }
+  }
+
   void OnPreSetup(rex::RuntimeConfig &config) override {
     const auto renderer = REXCVAR_GET(ch2k8_renderer);
     const auto pacing = REXCVAR_GET(ch2k8_frame_pacing);
@@ -170,6 +190,21 @@ protected:
     if (renderer == "d3d12" || renderer == "vulkan") {
       config.graphics = rex::system::LoadGpuPlugin("xenos", renderer);
       if (config.graphics) {
+        if (renderer == "d3d12") {
+          if (rex::cvar::GetFlagByName("render_target_path_d3d12").empty())
+            rex::cvar::SetFlagFromCommandLine("render_target_path_d3d12", "rtv");
+          if (rex::cvar::GetFlagByName("render_target_path_d3d12") == "rtv") {
+            // Match the launcher profile even when a copied build is
+            // started directly. Keep explicitly requested diagnostic flags.
+            if (rex::cvar::GetFlagSource("execute_unclipped_draw_vs_on_cpu") ==
+                rex::cvar::Source::kDefault) {
+              rex::cvar::SetFlagFromCommandLine("execute_unclipped_draw_vs_on_cpu", "true");
+            }
+            if (rex::cvar::GetFlagSource("async_shader_compilation") == rex::cvar::Source::kDefault) {
+              rex::cvar::SetFlagFromCommandLine("async_shader_compilation", "false");
+            }
+          }
+        }
         if (pacing != "original") {
           // The SDK's GPU flag controls guest VBlank pacing. The guest's
           // reported video mode and the simulation code remain untouched.
@@ -394,6 +429,7 @@ protected:
   }
 
   void OnShutdown() override {
+    shader_startup_.Stop();
 #ifdef _WIN32
     Ch2k8ShutdownModExtensions();
 #endif
@@ -412,6 +448,9 @@ protected:
   }
 
 private:
+  Ch2k8ShaderStartup shader_startup_;
+  std::filesystem::path shader_cache_root_;
+  bool shader_cache_override_ = false;
   std::jthread output_thread_;
   std::jthread capture_thread_;
 };
