@@ -62,11 +62,19 @@ struct Batch {
   Ch2k8AnimationBody body;
   uint32_t caller_csr;
   std::atomic<size_t> next{0};
+  bool defer_overlaps = false;
 
   void Run() {
+    if (defer_overlaps) RunGroups<true>();
+    else RunGroups<false>();
+  }
+
+  template<bool DeferOverlaps>
+  void RunGroups() {
     const auto previous_csr = simde_mm_getcsr();
     for (size_t i = next.fetch_add(1, std::memory_order_relaxed); i < jobs.size();
          i = next.fetch_add(1, std::memory_order_relaxed)) {
+      if constexpr (DeferOverlaps) { if (jobs[i].deferred) continue; }
       simde_mm_setcsr(caller_csr);
       body(jobs[i], base);
       jobs[i].mxcsr = simde_mm_getcsr();
@@ -133,6 +141,102 @@ class AnimationWorkers {
   std::atomic<bool> stopping_{false};
 };
 
+AnimationWorkers& SharedAnimationWorkers() {
+  static AnimationWorkers pool;
+  return pool;
+}
+
+std::unique_ptr<simde__m128i[]>& AnimationScratch(size_t bytes) {
+  static thread_local std::unique_ptr<simde__m128i[]> storage;
+  static thread_local size_t capacity = 0;
+  if (bytes > capacity) {
+    storage = std::make_unique_for_overwrite<simde__m128i[]>(bytes / 16);
+    capacity = bytes;
+  }
+  return storage;
+}
+
+[[clang::noinline]] bool RunOverlappingAnimationGroups(
+    PPCContext& context, uint8_t* base, Ch2k8AnimationBody body, Ch2k8AnimationMerge merge,
+    std::vector<Ch2k8AnimationJob>& jobs, size_t scratch_bytes, unsigned workers, uint32_t mxcsr) {
+  // An overlapping group reads results from earlier groups. Keep it on
+  // the caller and replay it at the original point in the writeback order.
+  size_t parallel_bytes = 0;
+  for (size_t i = 0; i < jobs.size(); ++i) {
+    auto& current = jobs[i];
+    for (size_t j = 0; j < i; ++j) {
+      const auto& previous = jobs[j];
+      if (previous.staged_begin < current.staged_end && current.staged_begin < previous.staged_end) {
+        current.deferred = true;
+        break;
+      }
+    }
+    if (!current.deferred) parallel_bytes += current.staged_end - current.staged_begin;
+  }
+  if (parallel_bytes < kMinimumBatchBytes) return false;
+  auto& scratch = AnimationScratch(scratch_bytes);
+  auto initialize_padding = [base](const Ch2k8AnimationJob& job) {
+    const size_t prefix = job.output_begin - job.staged_begin;
+    const size_t offset = job.output_end - job.staged_begin;
+    const size_t suffix = job.staged_end - job.output_end;
+    std::memcpy(job.staged, base + job.staged_begin, prefix);
+    std::memcpy(job.staged + offset, base + job.output_end, suffix);
+  };
+  auto* cursor = reinterpret_cast<uint8_t*>(scratch.get());
+  for (auto& job : jobs) {
+    job.staged = cursor;
+    if (!job.deferred) initialize_padding(job);
+    cursor += job.staged_end - job.staged_begin;
+  }
+
+  Batch batch{jobs, base, body, mxcsr};
+  batch.defer_overlaps = true;
+  const auto fanout = std::min<unsigned>(workers, unsigned(parallel_bytes / 24576));
+  if (!SharedAnimationWorkers().Run(batch, fanout)) return false;
+
+  auto valid = [base](const Ch2k8AnimationJob& job) {
+    // Both guest FTZ transitions must occur so the last scalar FP operation
+    // supplies the original flags, independent of the worker's prior state.
+    if (job.context.r11.u32 != job.input_end || !job.saw_vector_flush ||
+        !job.saw_scalar_flush || (job.mxcsr & kHostFlushBits) || job.invalid_write) return false;
+    const size_t prefix = job.output_begin - job.staged_begin;
+    const size_t offset = job.output_end - job.staged_begin;
+    const size_t suffix = job.staged_end - job.output_end;
+    return !std::memcmp(job.staged, base + job.staged_begin, prefix) &&
+           !std::memcmp(job.staged + offset, base + job.output_end, suffix);
+  };
+  for (const auto& job : jobs) {
+    if (!job.deferred && !valid(job)) return false;
+  }
+
+  auto writeback_csr = mxcsr;
+  int32_t remaining = int32_t(jobs.size());
+  for (auto& job : jobs) {
+    if (job.deferred) {
+      job.context = context;
+      initialize_padding(job);
+      simde_mm_setcsr(writeback_csr);
+      body(job, base);
+      job.mxcsr = simde_mm_getcsr();
+      if (!valid(job)) {
+        context.r19.u64 = uint32_t(remaining);
+        context.cr6.compare<int32_t>(remaining, 0, context.xer);
+        simde_mm_setcsr(writeback_csr);
+        return false;
+      }
+    }
+    std::memcpy(base + job.output_begin, job.staged + job.output_begin - job.staged_begin,
+                job.output_end - job.output_begin);
+    merge(context, job);
+    writeback_csr = job.mxcsr;
+    --remaining;
+  }
+  context.r19.u64 = 0;
+  context.cr6.compare<int32_t>(0, 0, context.xer);
+  simde_mm_setcsr(writeback_csr);
+  return true;
+}
+
 }  // namespace
 
 bool Ch2k8ParallelAnimationGroups(PPCContext& context, uint8_t* base, Ch2k8AnimationBody body,
@@ -198,17 +302,15 @@ bool Ch2k8ParallelAnimationGroups(PPCContext& context, uint8_t* base, Ch2k8Anima
       return lhs->staged_begin < rhs->staged_begin;
     });
     for (size_t i = 1; i < ordered.size(); ++i) {
-      if (ordered[i - 1]->staged_end > ordered[i]->staged_begin) return false;
+      if (ordered[i - 1]->staged_end > ordered[i]->staged_begin) {
+        return RunOverlappingAnimationGroups(context, base, body, merge, jobs,
+                                             scratch_bytes, workers, mxcsr);
+      }
     }
     // Keep a per-caller staging arena. The native group computes every
     // output byte from guest RAM, so only the untouched alignment padding
     // needs initialization.
-    thread_local std::unique_ptr<simde__m128i[]> scratch;
-    thread_local size_t scratch_capacity = 0;
-    if (scratch_bytes > scratch_capacity) {
-      scratch = std::make_unique_for_overwrite<simde__m128i[]>(scratch_bytes / 16);
-      scratch_capacity = scratch_bytes;
-    }
+    auto& scratch = AnimationScratch(scratch_bytes);
     auto* cursor = reinterpret_cast<uint8_t*>(scratch.get());
     for (auto& job : jobs) {
       job.staged = cursor;
@@ -220,10 +322,9 @@ bool Ch2k8ParallelAnimationGroups(PPCContext& context, uint8_t* base, Ch2k8Anima
       cursor += size;
     }
 
-    static AnimationWorkers pool;
     Batch batch{jobs, base, body, mxcsr};
     const auto fanout = std::min<unsigned>(workers, unsigned(scratch_bytes / 24576));
-    if (!pool.Run(batch, fanout)) return false;
+    if (!SharedAnimationWorkers().Run(batch, fanout)) return false;
     for (const auto& job : jobs) {
       // Both guest FTZ transitions must occur. Each run then enters and leaves
       // with scalar FP mode, and the last run supplies the original final CSR.

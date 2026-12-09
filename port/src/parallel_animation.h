@@ -18,6 +18,7 @@ struct Ch2k8AnimationJob {
   bool saw_vector_flush = false;
   bool saw_scalar_flush = false;
   bool invalid_write = false;
+  bool deferred = false;
   alignas(16) uint8_t sink[16]{};
 
   uint8_t* Address(uint8_t* base, uint32_t address) const {
@@ -61,5 +62,7 @@ struct Ch2k8AnimationJob {
 using Ch2k8AnimationBody = void (*)(Ch2k8AnimationJob&, uint8_t*);
 using Ch2k8AnimationMerge = void (*)(PPCContext&, const Ch2k8AnimationJob&);
 
+// True means every group completed. On partial writeback, the context
+// points to the next group that must execute in the original loop.
 bool Ch2k8ParallelAnimationGroups(PPCContext&, uint8_t*, Ch2k8AnimationBody,
                                   Ch2k8AnimationMerge);
