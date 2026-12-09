@@ -6,6 +6,7 @@
 #include <simde/x86/sse2.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <memory>
 #include <new>
@@ -24,7 +25,9 @@ constexpr size_t kMinimumBatchBytes = 512 * 1024;
 
 unsigned AdditionalWorkers() {
   const auto cores = Ch2k8WorkerPool::AvailableCores();
-  return cores > 1 ? std::min(cores - 1, 8u) : 0;
+  // Leave room for the geometry worker and the guest threads that feed it.
+  if (cores <= 3) return cores > 1 ? 1u : 0u;
+  return std::min((cores - 2) / 2, 6u);
 }
 
 struct CheckedRegion {
@@ -52,23 +55,33 @@ struct Batch {
   uint8_t* base;
   Ch2k8AnimationBody body;
   uint32_t caller_csr;
+  std::array<uint16_t, 512> order;
+  size_t count = 0;
   std::atomic<size_t> next{0};
-  bool defer_overlaps = false;
 
-  void Run() {
-    if (defer_overlaps) RunGroups<true>();
-    else RunGroups<false>();
+  unsigned Prepare(unsigned workers, size_t bytes) {
+    for (unsigned i = 0; i < jobs.size(); ++i) {
+      if (!jobs[i].deferred) order[count++] = uint16_t(i);
+    }
+    // Calculate the larger independent groups first so the remaining lanes
+    // can finish smaller work while the caller preserves guest writeback order.
+    const auto size = [this](unsigned i) {
+      return jobs[i].output_end - jobs[i].output_begin;
+    };
+    std::sort(order.begin(), order.begin() + count, [&](auto lhs, auto rhs) {
+      return size(lhs) > size(rhs);
+    });
+    return std::min({workers, unsigned(count / 2), unsigned(bytes / 65536)});
   }
 
-  template<bool DeferOverlaps>
-  void RunGroups() {
+  void Run() {
     const auto previous_csr = simde_mm_getcsr();
-    for (size_t i = next.fetch_add(1, std::memory_order_relaxed); i < jobs.size();
+    for (size_t i = next.fetch_add(1, std::memory_order_relaxed); i < count;
          i = next.fetch_add(1, std::memory_order_relaxed)) {
-      if constexpr (DeferOverlaps) { if (jobs[i].deferred) continue; }
+      auto& job = jobs[order[i]];
       simde_mm_setcsr(caller_csr);
-      body(jobs[i], base);
-      jobs[i].mxcsr = simde_mm_getcsr();
+      body(job, base);
+      job.mxcsr = simde_mm_getcsr();
     }
     simde_mm_setcsr(previous_csr);
   }
@@ -122,8 +135,7 @@ std::unique_ptr<simde__m128i[]>& AnimationScratch(size_t bytes) {
   }
 
   Batch batch{jobs, base, body, mxcsr};
-  batch.defer_overlaps = true;
-  const auto fanout = std::min<unsigned>(workers, unsigned(parallel_bytes / 24576));
+  const auto fanout = batch.Prepare(workers, parallel_bytes);
   if (!Ch2k8WorkerPool::Shared().Run(fanout, RunAnimationLane, &batch)) return false;
 
   auto valid = [base](const Ch2k8AnimationJob& job) {
@@ -255,7 +267,7 @@ bool Ch2k8ParallelAnimationGroups(PPCContext& context, uint8_t* base, Ch2k8Anima
     }
 
     Batch batch{jobs, base, body, mxcsr};
-    const auto fanout = std::min<unsigned>(workers, unsigned(scratch_bytes / 24576));
+    const auto fanout = batch.Prepare(workers, scratch_bytes);
     if (!Ch2k8WorkerPool::Shared().Run(fanout, RunAnimationLane, &batch)) return false;
     for (const auto& job : jobs) {
       // Both guest FTZ transitions must occur. Each run then enters and leaves
