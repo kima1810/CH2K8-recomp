@@ -81,6 +81,7 @@ endif()
 set(CH2K8_SOURCES
     src/main.cpp
     src/frame_timing.cpp
+    src/frame_pacing.cpp
     src/output_capture.cpp
     src/hot_functions.cpp
     src/native_gpu_wait.cpp

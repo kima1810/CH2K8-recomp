@@ -143,6 +143,8 @@
             <select class="input" id="setPath"><option value="auto">Auto</option><option value="native">Native</option><option value="accurate">Accurate</option></select></div>
           <div class="field" style="margin-bottom:16px"><label for="setRes">Resolution</label><select class="input" id="setRes"></select></div>
           <div class="field" style="margin-bottom:16px"><label for="setHz">Refresh rate (Hz)</label><input class="input" id="setHz" type="number" min="24" max="240"></div>
+          <div class="field" style="margin-bottom:16px"><label for="setPacing">Frame pacing</label>
+            <select class="input" id="setPacing"><option value="original">Original</option><option value="monitor-vsync">Monitor VSync</option><option value="uncapped">Uncapped</option></select></div>
           <div class="field"><label for="setMode">Window mode</label>
             <select class="input" id="setMode"><option value="windowed">Windowed</option><option value="borderless">Borderless fullscreen</option><option value="exclusive">Exclusive fullscreen</option></select></div>
         </div>
@@ -180,7 +182,7 @@ let S = null, selected = null, pollTimer = null;
 
 /* ---------- API (real host, or in-page demo) ---------- */
 const demo = {
-  settings:{renderer:'d3d12',render_path:'auto',resolution:'1280x720',refresh_rate:60,window_mode:'windowed',game_data:''},
+  settings:{renderer:'d3d12',render_path:'auto',resolution:'1280x720',refresh_rate:60,frame_pacing:'original',window_mode:'windowed',game_data:''},
   game_data_effective:'(demo) CH2K8 Decomp\\game', game_data_is_default:true,
   setup:{game_data_ok:true,exe_ok:true,exe_path:'ch2k8.exe'},
   mods:{dir:'(demo) mods',items:[
@@ -264,7 +266,7 @@ function renderSettings() {
   const s = S.settings, set = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; };
   if (!$('#setRes').options.length) $('#setRes').innerHTML = S.options.resolutions.map(r => `<option>${r}</option>`).join('');
   set('#setRenderer', s.renderer); set('#setPath', s.render_path); set('#setRes', s.resolution);
-  set('#setHz', s.refresh_rate); set('#setMode', s.window_mode); set('#setData', s.game_data || S.game_data_effective);
+  set('#setHz', s.refresh_rate); set('#setPacing', s.frame_pacing); set('#setMode', s.window_mode); set('#setData', s.game_data || S.game_data_effective);
   $('#setDataNote').textContent = S.game_data_is_default ? 'Using the default location.' : 'Custom folder.';
 }
 
@@ -295,6 +297,7 @@ $('#setRenderer').onchange = e => act('POST', '/api/settings', {renderer: e.targ
 $('#setPath').onchange = e => act('POST', '/api/settings', {render_path: e.target.value}, 'Saved');
 $('#setRes').onchange = e => act('POST', '/api/settings', {resolution: e.target.value}, 'Saved');
 $('#setMode').onchange = e => act('POST', '/api/settings', {window_mode: e.target.value}, 'Saved');
+$('#setPacing').onchange = e => act('POST', '/api/settings', {frame_pacing: e.target.value}, 'Saved');
 $('#setHz').onchange = e => act('POST', '/api/settings', {refresh_rate: parseInt(e.target.value, 10)}, 'Saved');
 $('#btnSaveData').onclick = () => act('POST', '/api/settings', {game_data: $('#setData').value}, 'Game data folder saved');
 $('#btnDefaultData').onclick = () => act('POST', '/api/settings', {game_data: ''}, 'Using the default game data folder');

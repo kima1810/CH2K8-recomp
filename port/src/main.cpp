@@ -1,4 +1,5 @@
 #include "native_gpu_wait.h"
+#include "frame_pacing.h"
 // ch2k8 - ReXGlue Recompiled Project
 //
 // Minimal app: boots the recompiled default.xex through the Xenos GPU plugin.
@@ -15,6 +16,7 @@
 #include <rex/filesystem.h>
 #include <rex/system/gpu_plugin.h>
 #include <rex/ui/presenter.h>
+#include <rex/ui/window.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -34,6 +36,9 @@ void Ch2k8LogGpuWait(const Ch2k8GpuWaitStats& stats) {
 }
 REXCVAR_DEFINE_STRING(ch2k8_renderer, "d3d12", "CH2K8/Graphics",
                       "Native graphics backend: d3d12 or vulkan")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(ch2k8_frame_pacing, "original", "CH2K8/Graphics",
+                     "Frame pacing: original, monitor-vsync, or uncapped")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ch2k8_native_dds, true, "CH2K8/Graphics",
                     "Use native DDS replacements from a loose Xbox installation (D3D12)")
@@ -132,6 +137,12 @@ public:
 protected:
   void OnPreSetup(rex::RuntimeConfig &config) override {
     const auto renderer = REXCVAR_GET(ch2k8_renderer);
+    const auto pacing = REXCVAR_GET(ch2k8_frame_pacing);
+    if (pacing != "original" && pacing != "monitor-vsync" && pacing != "uncapped") {
+      REXLOG_ERROR("Invalid ch2k8_frame_pacing: {}", pacing);
+      std::exit(EXIT_FAILURE);
+    }
+    const bool monitor_vsync = pacing == "monitor-vsync";
     const auto asset_root=rex::to_path(REXCVAR_GET(game_data_root));
     const bool native_dds=REXCVAR_GET(ch2k8_native_dds) && renderer=="d3d12" &&
         std::filesystem::exists(asset_root/"assets.map");
@@ -159,7 +170,28 @@ protected:
     if (renderer == "d3d12" || renderer == "vulkan") {
       config.graphics = rex::system::LoadGpuPlugin("xenos", renderer);
       if (config.graphics) {
-        REXLOG_INFO("CH2K8 selected native renderer: {}", renderer);
+        if (pacing != "original") {
+          // The SDK's GPU flag controls guest VBlank pacing. The guest's
+          // reported video mode and the simulation code remain untouched.
+          if (!rex::cvar::SetFlagFromCommandLine("vsync", "false")) {
+            REXLOG_ERROR("Failed to enable the unpaced guest GPU");
+            std::exit(EXIT_FAILURE);
+          }
+          if (monitor_vsync) {
+            rex::cvar::SetFlagFromCommandLine("host_present_from_non_ui_thread", "false");
+            if (renderer == "vulkan") {
+              for (const auto* flag : {"vulkan_allow_present_mode_immediate",
+                                       "vulkan_allow_present_mode_mailbox",
+                                       "vulkan_allow_present_mode_fifo_relaxed"}) {
+                if (!rex::cvar::SetFlagFromCommandLine(flag, "false")) {
+                  REXLOG_ERROR("Could not configure Vulkan FIFO presentation: {}", flag);
+                  std::exit(EXIT_FAILURE);
+                }
+              }
+            }
+          }
+        }
+        REXLOG_INFO("CH2K8 selected native renderer: {} ({} frame pacing)", renderer, pacing);
         return;
       }
     }
@@ -177,6 +209,22 @@ protected:
   void OnPostSetup() override {
     if (!Ch2k8MountLooseAssets(*runtime())) std::exit(EXIT_FAILURE);
 #ifdef _WIN32
+    if (REXCVAR_GET(ch2k8_frame_pacing) == "monitor-vsync" &&
+        REXCVAR_GET(ch2k8_renderer) == "d3d12") {
+      auto* graphics = runtime()->graphics_system();
+      auto* provider = graphics ? dynamic_cast<rex::ui::d3d12::D3D12Provider*>(graphics->provider())
+                                : nullptr;
+      auto* presenter = graphics ? graphics->presenter() : nullptr;
+      if (!provider || !presenter || !window() ||
+          !Ch2k8InstallMonitorVSync(provider->GetDXGIFactory(), window()->GetNativeWindowHandle())) {
+        REXLOG_ERROR("CH2K8 could not initialize monitor VSync for D3D12");
+        std::exit(EXIT_FAILURE);
+      }
+      // Recreate the chain before the guest starts. Only the CH2K8 window's
+      // chain uses a sync interval. The existing presenter owns all rendering.
+      window()->SetPresenter(nullptr);
+      window()->SetPresenter(presenter);
+    }
     Ch2k8PreparePresentation(*runtime());
     const auto* mods_disabled=std::getenv("CH2K8_MODS_DISABLED");
     if(!(mods_disabled && std::string_view(mods_disabled)=="1") &&
@@ -275,7 +323,7 @@ protected:
           "draw_resolution_scale_x", "draw_resolution_scale_y", "dxbc_switch",
           "d3d12_pipeline_creation_threads",
           "execute_unclipped_draw_vs_on_cpu", "video_mode_refresh_rate",
-          "ch2k8_guest_refresh_rate", "d3d12_adapter", "vsync"}) {
+          "ch2k8_guest_refresh_rate", "ch2k8_frame_pacing", "d3d12_adapter", "vsync"}) {
       REXLOG_INFO("CH2K8 rendering configuration: {}={}", name,
                   rex::cvar::GetFlagByName(name));
     }
@@ -358,6 +406,9 @@ protected:
     capture_thread_.request_stop();
     if (capture_thread_.joinable())
       capture_thread_.join();
+#ifdef _WIN32
+    Ch2k8RemoveMonitorVSync();
+#endif
   }
 
 private:
