@@ -20,6 +20,10 @@ REXCVAR_DEFINE_BOOL(ch2k8_compare_native_geometry_jobs, false, "CH2K8/Diagnostic
                     "Alternate native geometry lane counts during a single launch")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(ch2k8_compare_model_waves, false, "CH2K8/Diagnostics",
+                    "Alternate model-aware geometry batching during a single launch")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 DECLARE_REX_FUNC(sub_84725580);
 DECLARE_REX_FUNC(sub_847259D0);
 DECLARE_REX_FUNC(sub_847259A0);
@@ -32,6 +36,7 @@ const auto started = Clock::now();
 constexpr unsigned kMaxJobs = 12;
 constexpr unsigned kMaxLanes = 4;
 constexpr uint32_t kStackSize = 64 * 1024;
+constexpr uint32_t kUnverifiedPoseBytes = 256 * 1024;
 
 unsigned LaneCount() {
   static const auto cores = Ch2k8WorkerPool::AvailableCores();
@@ -122,7 +127,35 @@ bool Overlap(Footprint::Range a, Footprint::Range b) {
          b.begin < uint64_t(a.begin) + a.size;
 }
 
-Footprint DescribeFootprint(uint8_t* base, uint32_t node) {
+uint32_t PoseReadSize(uint8_t* base, uint32_t pose, uint32_t descriptor, uint32_t control,
+                      uint32_t matrices) {
+  constexpr uint32_t kPackedPoseType = 0xE3000000;
+  constexpr uint32_t kMatrixBytes = 48;
+  const auto matrices_count = WordAt(base, pose + 4);
+  if (WordAt(base, pose) != kPackedPoseType || (matrices & 15u) ||
+      WordAt(base, pose + 8) != kMatrixBytes || matrices != pose + 16 ||
+      !matrices_count || matrices_count > 1024 ||
+      !ContainsReadableRange(base, matrices, matrices_count * kMatrixBytes))
+    return kUnverifiedPoseBytes;
+
+  const auto vertices = std::rotl(control, 24) & 0xFFFu;
+  const auto indices = WordAt(base, descriptor + 20);
+  const auto padded = (vertices + 7) & ~7u;
+  if (padded && ((indices & 15u) || !ContainsReadableRange(base, indices, padded * 8)))
+    return kUnverifiedPoseBytes;
+
+  // The audited palette kernel reads both 10-bit matrix indices from the
+  // first word of each eight-byte record, in complete eight-record blocks.
+  // Its remaining pose loads use only matrix zero.
+  for (uint32_t i = 0; i < padded; ++i) {
+    const auto packed = WordAt(base, indices + i * 8);
+    if (((packed >> 20) & 1023u) >= matrices_count || (packed & 1023u) >= matrices_count)
+      return kUnverifiedPoseBytes;
+  }
+  return matrices_count * kMatrixBytes;
+}
+
+Footprint DescribeFootprint(uint8_t* base, uint32_t node, bool exact_pose) {
   Footprint access;
   if (!ContainsReadableRange(base, node, 40) || WordAt(base, node + 36)) return access;
   const auto desc = WordAt(base, node + 4);
@@ -157,7 +190,10 @@ Footprint DescribeFootprint(uint8_t* base, uint32_t node) {
   if (Overlap(access.writes[0], access.writes[1])) return access;
   access.reads[0] = {BackingAddress(node), 40};
   access.reads[1] = {BackingAddress(pose), 32};
-  access.reads[2] = {BackingAddress(WordAt(base, pose + 12)), 256 * 1024};
+  const auto matrices = WordAt(base, pose + 12);
+  const auto matrix_bytes =
+      exact_pose ? PoseReadSize(base, pose, desc, control, matrices) : kUnverifiedPoseBytes;
+  access.reads[2] = {BackingAddress(matrices), matrix_bytes};
   for (unsigned i = 0; i < 6; ++i) {
     const auto blob = WordAt(base, desc + 12 + 4 * i);
     if (blob) access.reads[i + 3] = {BackingAddress(blob) & ~15u, 48 * 1024};
@@ -192,8 +228,17 @@ struct Job {
   uint32_t mxcsr = 0;
 };
 
+struct ModelWork {
+  uint32_t pose;
+  uint32_t cost;
+  unsigned first, last;
+};
+
 struct Wave {
   std::array<Job, kMaxJobs> jobs;
+  std::array<ModelWork, kMaxJobs> models;
+  std::array<unsigned, kMaxJobs> sibling;
+  unsigned model_count = 0;
   PPCContext initial;
   std::atomic<unsigned> next{0};
   uint8_t* base = nullptr;
@@ -202,9 +247,9 @@ struct Wave {
   uint32_t initial_csr = 0;
 };
 
-bool PrepareJob(uint8_t* base, uint32_t node, Job& job) {
+bool PrepareJob(uint8_t* base, uint32_t node, Job& job, bool exact_pose) {
   if ((node & 15) != 0) return false;
-  auto access = DescribeFootprint(base, node);
+  auto access = DescribeFootprint(base, node, exact_pose);
   if (!access.known) return false;
   job.access = access;
   job.node = node;
@@ -216,39 +261,72 @@ bool PrepareJob(uint8_t* base, uint32_t node, Job& job) {
   return node != job.next;
 }
 
+void BuildModels(Wave& wave, bool group) {
+  wave.model_count = 0;
+  for (unsigned i = 0; i < wave.length; ++i) {
+    const auto& job = wave.jobs[i];
+    const uint32_t pose = BackingAddress(job.pose);
+    // The vertex span predicts mesh work. Palette bytes account for jobs
+    // that produce model transforms with no vertex output.
+    const auto cost = job.access.writes[1].size + job.access.writes[0].size;
+    auto* end = wave.models.data() + wave.model_count;
+    auto* model = end;
+    if (group) {
+      model = std::find_if(wave.models.data(), end, [pose](const ModelWork& candidate) {
+        return candidate.pose == pose;
+      });
+    }
+    wave.sibling[i] = kMaxJobs;
+    if (model == end) {
+      *model = {pose, cost, i, i};
+      ++wave.model_count;
+    } else {
+      wave.sibling[model->last] = i;
+      model->last = i;
+      model->cost += cost;
+    }
+  }
+  if (group) {
+    std::sort(wave.models.data(), wave.models.data() + wave.model_count,
+              [](const ModelWork& a, const ModelWork& b) { return a.cost > b.cost; });
+  }
+}
+
 void RunLane(void* argument, unsigned lane) {
   auto& wave = *static_cast<Wave*>(argument);
   auto* base = wave.base;
   const auto prior_csr = simde_mm_getcsr();
-  for (auto i = wave.next.fetch_add(1, std::memory_order_relaxed); i < wave.length;
-       i = wave.next.fetch_add(1, std::memory_order_relaxed)) {
-    auto& job = wave.jobs[i];
-    auto& ctx = job.final_context;
-    ctx = wave.initial;
-    // Only the audited arithmetic routines run on the host pool. Each lane
-    // has its own guest spill space, while the original caller owns publication.
-    if (lane) ctx.r1.u64 = wave.stack_base + lane * kStackSize - 256;
-    simde_mm_setcsr(wave.initial_csr);
-    ctx.r31.u64 = job.node;
-    ctx.r3.u64 = job.descriptor;
-    ctx.r5.u64 = job.pose;
-    ctx.fpscr.disableFlushMode();
-    ctx.f1.f64 = double(std::bit_cast<float>(job.factor));
-    const auto input =
-        simde_mm_load_si128(reinterpret_cast<const simde__m128i*>(Address(base, job.node + 16)));
-    simde_mm_store_si128(
-        reinterpret_cast<simde__m128i*>(ctx.v1.u8),
-        simde_mm_shuffle_epi8(
-            input, simde_mm_load_si128(reinterpret_cast<const simde__m128i*>(VectorMaskL))));
-    ctx.lr = 0x84726ACC;
-    sub_84725580(ctx, base);
-    if (job.output) {
+  for (auto m = wave.next.fetch_add(1, std::memory_order_relaxed); m < wave.model_count;
+       m = wave.next.fetch_add(1, std::memory_order_relaxed)) {
+    for (auto i = wave.models[m].first; i != kMaxJobs; i = wave.sibling[i]) {
+      auto& job = wave.jobs[i];
+      auto& ctx = job.final_context;
+      ctx = wave.initial;
+      // Only the audited arithmetic routines run on the host pool. Each lane
+      // has its own guest spill space, while the original caller owns publication.
+      if (lane) ctx.r1.u64 = wave.stack_base + lane * kStackSize - 256;
+      simde_mm_setcsr(wave.initial_csr);
+      ctx.r31.u64 = job.node;
       ctx.r3.u64 = job.descriptor;
-      ctx.r4.u64 = job.output;
-      ctx.lr = 0x84726AE0;
-      sub_847259D0(ctx, base);
+      ctx.r5.u64 = job.pose;
+      ctx.fpscr.disableFlushMode();
+      ctx.f1.f64 = double(std::bit_cast<float>(job.factor));
+      const auto input =
+          simde_mm_load_si128(reinterpret_cast<const simde__m128i*>(Address(base, job.node + 16)));
+      simde_mm_store_si128(
+          reinterpret_cast<simde__m128i*>(ctx.v1.u8),
+          simde_mm_shuffle_epi8(
+              input, simde_mm_load_si128(reinterpret_cast<const simde__m128i*>(VectorMaskL))));
+      ctx.lr = 0x84726ACC;
+      sub_84725580(ctx, base);
+      if (job.output) {
+        ctx.r3.u64 = job.descriptor;
+        ctx.r4.u64 = job.output;
+        ctx.lr = 0x84726AE0;
+        sub_847259D0(ctx, base);
+      }
+      job.mxcsr = simde_mm_getcsr();
     }
-    job.mxcsr = simde_mm_getcsr();
   }
   simde_mm_setcsr(prior_csr);
 }
@@ -318,6 +396,9 @@ Ch2k8InlineGeometryLease::~Ch2k8InlineGeometryLease() {
   if (acquired_) ReleaseSRWLockShared(&inline_exclusion);
 }
 
+thread_local bool model_waves = true;
+thread_local unsigned batch_jobs, batch_models, batch_submissions;
+
 bool Ch2k8RunNativeGeometry(PPCContext& ctx, uint8_t* base) {
   if (!REXCVAR_GET(ch2k8_native_geometry_jobs)) return false;
   const auto width = ScopeWidth();
@@ -334,13 +415,15 @@ bool Ch2k8RunNativeGeometry(PPCContext& ctx, uint8_t* base) {
   const auto head = WordAt(base, ctx.r30.u32);
   auto first = head;
   WaveLeases leases;
-  while (first && wave.length < std::min<unsigned>(width * 2, kMaxJobs)) {
+  // Group more of the queue without increasing geometry's worker count.
+  const auto limit = std::min(width * (model_waves ? 6u : 2u), kMaxJobs);
+  while (first && wave.length < limit) {
     auto& next = wave.jobs[wave.length];
     if ((first & 15) || !ContainsReadableRange(base, first, 40) ||
         !leases.Add(WordAt(base, first + 4)))
       break;
     const auto stop = wave.jobs.begin() + wave.length;
-    if (!PrepareJob(base, first, next) ||
+    if (!PrepareJob(base, first, next, model_waves) ||
         std::any_of(wave.jobs.begin(), stop, [&](const Job& previous) {
           return previous.node == next.node || !Independent(previous.access, next.access);
         })) {
@@ -351,6 +434,9 @@ bool Ch2k8RunNativeGeometry(PPCContext& ctx, uint8_t* base) {
     first = next.next;
   }
   if (wave.length < 2) return false;
+  BuildModels(wave, model_waves);
+  // A batch containing only one pose can still distribute its independent meshes.
+  if (wave.model_count < 2) BuildModels(wave, false);
   wave.stack_base = stack_base.load(std::memory_order_acquire);
   if (!wave.stack_base) {
     const auto kernel = rex::system::kernel_state();
@@ -366,8 +452,13 @@ bool Ch2k8RunNativeGeometry(PPCContext& ctx, uint8_t* base) {
            .compare_exchange_strong(expected, __builtin_bswap32(first), std::memory_order_acq_rel))
     return false;
   wave.next.store(0, std::memory_order_relaxed);
-  if (!Ch2k8WorkerPool::Shared().Run(std::min(width - 1, wave.length - 1), RunLane, &wave)) {
+  if (!Ch2k8WorkerPool::Shared().Run(std::min(width - 1, wave.model_count - 1), RunLane, &wave)) {
     RunLane(&wave, 0);
+  }
+  if (REXCVAR_GET(ch2k8_compare_model_waves)) {
+    batch_jobs += wave.length;
+    batch_models += wave.model_count;
+    ++batch_submissions;
   }
   for (unsigned i = 0; i < wave.length; ++i) {
     const auto& job = wave.jobs[i];
@@ -387,7 +478,15 @@ bool Ch2k8RunNativeGeometry(PPCContext& ctx, uint8_t* base) {
 
 thread_local Clock::time_point geometry_batch_begin;
 void Ch2k8BeginNativeGeometryBatch() {
-  if (REXCVAR_GET(ch2k8_compare_native_geometry_jobs)) geometry_batch_begin = Clock::now();
+  if (REXCVAR_GET(ch2k8_compare_model_waves)) {
+    geometry_batch_begin = Clock::now();
+    const auto seconds =
+        std::chrono::duration_cast<std::chrono::seconds>(geometry_batch_begin - started).count();
+    model_waves = (seconds / 6) % 2;
+    batch_jobs = batch_models = batch_submissions = 0;
+  } else if (REXCVAR_GET(ch2k8_compare_native_geometry_jobs)) {
+    geometry_batch_begin = Clock::now();
+  }
 }
 void Ch2k8EndNativeGeometryBatch(unsigned channel) {
   if (geometry_batch_begin == Clock::time_point{}) return;
@@ -397,8 +496,13 @@ void Ch2k8EndNativeGeometryBatch(unsigned channel) {
       std::chrono::duration_cast<std::chrono::seconds>(geometry_batch_begin - started).count() / 6;
   const auto elapsed =
       std::chrono::duration<double, std::milli>(now - geometry_batch_begin).count();
-  if ((++sample & 1) == 0)
-    REXLOG_INFO("CH2K8 geometry batch phase={} channel={} wall_ms={}", phase, channel, elapsed);
+  if ((++sample & 1) == 0) {
+    if (REXCVAR_GET(ch2k8_compare_model_waves))
+      REXLOG_INFO("CH2K8 geometry batch phase={} channel={} wall_ms={} jobs={} models={} submissions={}",
+                  phase, channel, elapsed, batch_jobs, batch_models, batch_submissions);
+    else
+      REXLOG_INFO("CH2K8 geometry batch phase={} channel={} wall_ms={}", phase, channel, elapsed);
+  }
   geometry_batch_begin = {};
 }
 
