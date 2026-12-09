@@ -1,13 +1,12 @@
-"""Add optional, paired-testable pack fast paths to three measured hot routines.
-
-Only recognizes the complete already-corrected type-6 emission; never rewrites
-other instructions or hand-edits generated sources. Generated duplicates stay
-local. Unknown generator shapes fail rather than silently losing coverage.
-"""
+"""Apply CH2K8's pinned hot-function paths and reusable generated-code passes."""
 import re
 import hashlib
+from collections import Counter
 from pathlib import Path
+
+import general_codegen
 from geometry_batch_codegen import batch_normalization
+from geometry_jobs_codegen import PINNED as GEOMETRY_PINNED
 from geometry_ram_codegen import hoist_ram_stores
 from geometry_input_codegen import adapt_input_stream
 from prove_vector_store_ranges import prove_guarded_store_span
@@ -241,4 +240,25 @@ def optimize_directory(generated: Path):
         if count:
             path.write_text(changed, encoding='utf-8', newline='\n')
             total += count
+    return total
+
+
+def optimize_general_directory(generated: Path, disabled=()):
+    """Optimize ordinary emitted bodies after the pinned CH2K8 specializations."""
+    excluded = GEOMETRY_PINNED.keys() | {
+        "sub_84D1EF38",  # Parallel animation re-audits the complete body.
+        "sub_84DDA4D0",  # Progress wait re-audits the complete body.
+        "sub_84DF28D0",  # The native RAM fill is pinned by its own pass.
+    }
+
+    def eligible(name, body):
+        return name not in excluded and "Ch2k8" not in body and "CH2K8" not in body
+
+    total = Counter()
+    for path in sorted(generated.glob("*_recomp.*.cpp")):
+        source = path.read_text(encoding="utf-8")
+        updated, counts = general_codegen.optimize_source(source, eligible, disabled)
+        if counts:
+            path.write_text(updated, encoding="utf-8", newline="\n")
+            total.update(counts)
     return total
