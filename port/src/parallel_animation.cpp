@@ -1,19 +1,14 @@
 #include "parallel_animation.h"
+#include "native_worker_pool.h"
 
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
 #include <rex/cvar.h>
 #include <simde/x86/sse2.h>
-#include <windows.h>
-#pragma comment(lib, "Synchronization.lib")
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <memory>
-#include <mutex>
 #include <new>
-#include <system_error>
-#include <thread>
 #include <vector>
 
 REXCVAR_DEFINE_BOOL(ch2k8_parallel_animation, true, "CH2K8/Performance",
@@ -28,11 +23,7 @@ constexpr uint32_t kHostExceptionsMasked = 0x1F80;
 constexpr size_t kMinimumBatchBytes = 512 * 1024;
 
 unsigned AdditionalWorkers() {
-  DWORD_PTR affinity, system;
-  unsigned cores = std::thread::hardware_concurrency();
-  if (GetProcessAffinityMask(GetCurrentProcess(), &affinity, &system)) {
-    cores = std::popcount(affinity);
-  }
+  const auto cores = Ch2k8WorkerPool::AvailableCores();
   return cores > 1 ? std::min(cores - 1, 8u) : 0;
 }
 
@@ -83,67 +74,8 @@ struct Batch {
   }
 };
 
-class AnimationWorkers {
- public:
-  ~AnimationWorkers() {
-    stopping_ = true;
-    generation_.fetch_add(1, std::memory_order_release);
-    WakeByAddressAll(&generation_);
-    for (auto& thread : threads_) thread.join();
-  }
-
-  bool Run(Batch& batch, unsigned additional) {
-    std::unique_lock submit(submit_, std::try_to_lock);
-    if (!submit.owns_lock()) return false;
-    try {
-      while (threads_.size() < additional) {
-        const auto seen = generation_.load(std::memory_order_relaxed);
-        threads_.emplace_back([this, seen] { Worker(seen); });
-      }
-    } catch (const std::system_error&) {
-      if (threads_.empty()) return false;
-    }
-    remaining_.store(uint32_t(threads_.size()), std::memory_order_relaxed);
-    batch_ = &batch;
-    generation_.fetch_add(1, std::memory_order_release);
-    WakeByAddressAll(&generation_);
-    batch.Run();
-    for (uint32_t pending = remaining_.load(std::memory_order_acquire); pending;
-         pending = remaining_.load(std::memory_order_acquire)) {
-      WaitOnAddress(&remaining_, &pending, sizeof(pending), INFINITE);
-    }
-    return true;
-  }
-
- private:
-  void Worker(uint32_t seen) {
-    for (;;) {
-      const auto next = generation_.load(std::memory_order_acquire);
-      if (next == seen) {
-        WaitOnAddress(&generation_, &seen, sizeof(seen), INFINITE);
-        continue;
-      }
-      seen = next;
-      if (stopping_.load(std::memory_order_acquire)) return;
-      batch_->Run();
-      if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        WakeByAddressSingle(&remaining_);
-      }
-    }
-  }
-
-  static_assert(std::atomic<uint32_t>::is_always_lock_free);
-  std::mutex submit_;
-  std::vector<std::thread> threads_;
-  Batch* batch_ = nullptr;
-  std::atomic<uint32_t> remaining_{0};
-  std::atomic<uint32_t> generation_{0};
-  std::atomic<bool> stopping_{false};
-};
-
-AnimationWorkers& SharedAnimationWorkers() {
-  static AnimationWorkers pool;
-  return pool;
+void RunAnimationLane(void* batch, unsigned) {
+  static_cast<Batch*>(batch)->Run();
 }
 
 std::unique_ptr<simde__m128i[]>& AnimationScratch(size_t bytes) {
@@ -192,7 +124,7 @@ std::unique_ptr<simde__m128i[]>& AnimationScratch(size_t bytes) {
   Batch batch{jobs, base, body, mxcsr};
   batch.defer_overlaps = true;
   const auto fanout = std::min<unsigned>(workers, unsigned(parallel_bytes / 24576));
-  if (!SharedAnimationWorkers().Run(batch, fanout)) return false;
+  if (!Ch2k8WorkerPool::Shared().Run(fanout, RunAnimationLane, &batch)) return false;
 
   auto valid = [base](const Ch2k8AnimationJob& job) {
     // Both guest FTZ transitions must occur so the last scalar FP operation
@@ -324,7 +256,7 @@ bool Ch2k8ParallelAnimationGroups(PPCContext& context, uint8_t* base, Ch2k8Anima
 
     Batch batch{jobs, base, body, mxcsr};
     const auto fanout = std::min<unsigned>(workers, unsigned(scratch_bytes / 24576));
-    if (!SharedAnimationWorkers().Run(batch, fanout)) return false;
+    if (!Ch2k8WorkerPool::Shared().Run(fanout, RunAnimationLane, &batch)) return false;
     for (const auto& job : jobs) {
       // Both guest FTZ transitions must occur. Each run then enters and leaves
       // with scalar FP mode, and the last run supplies the original final CSR.
