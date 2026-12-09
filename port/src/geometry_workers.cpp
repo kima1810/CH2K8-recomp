@@ -144,12 +144,13 @@ uint32_t PoseReadSize(uint8_t* base, uint32_t pose, uint32_t descriptor, uint32_
   if (padded && ((indices & 15u) || !ContainsReadableRange(base, indices, padded * 8)))
     return kUnverifiedPoseBytes;
 
-  // The audited palette kernel reads both 10-bit matrix indices from the
-  // first word of each eight-byte record, in complete eight-record blocks.
-  // Its remaining pose loads use only matrix zero.
+  // The palette kernel reads three 10-bit matrix indices from the first
+  // word of each eight-byte record, including records in the padded tail.
   for (uint32_t i = 0; i < padded; ++i) {
     const auto packed = WordAt(base, indices + i * 8);
-    if (((packed >> 20) & 1023u) >= matrices_count || (packed & 1023u) >= matrices_count)
+    if (((packed >> 20) & 1023u) >= matrices_count ||
+        ((packed >> 10) & 1023u) >= matrices_count ||
+        (packed & 1023u) >= matrices_count)
       return kUnverifiedPoseBytes;
   }
   return matrices_count * kMatrixBytes;
