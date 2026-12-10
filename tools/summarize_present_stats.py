@@ -23,14 +23,18 @@ def summarize(path,after_seconds=0):
         wall,cpu,maximum,window=map(float,values);calls=int(calls)
         if not calls or any(not math.isfinite(v) or v<0 for v in (wall,cpu,maximum,window)):
             raise ValueError('Invalid presentation timing record')
-        target=bins.setdefault((int(thread),stage),dict(calls=0,wall_ms=0,cpu_ms=0,max_ms=0))
+        target=bins.setdefault((int(thread),stage),dict(calls=0,wall_ms=0,cpu_ms=0,max_ms=0,window_ms=0))
         target['calls']+=calls;target['wall_ms']+=wall;target['cpu_ms']+=cpu
         target['max_ms']=max(target['max_ms'],maximum)
+        target['window_ms']+=window
     result=[]
     for (thread,stage),value in sorted(bins.items()):
-        result.append(dict(thread=thread,stage=stage,**value,average_ms=value['wall_ms']/value['calls']))
+        rate = value['calls'] * 1000 / value['window_ms'] if value['window_ms'] else None
+        result.append(dict(thread=thread,stage=stage,**value,
+                           average_ms=value['wall_ms']/value['calls'],calls_per_second=rate))
     return dict(after_seconds=after_seconds,scopes=result,
-        limits='Scopes may nest and overlap. Do not sum them into a frame time or infer displayed FPS. CPU time uses coarse operating-system thread counters.')
+        limits=('Refresh counts guest output work. Present counts host presents, including repeats. '
+                'Scopes may nest and overlap. CPU time uses coarse operating-system thread counters.'))
 
 
 if __name__=='__main__':
