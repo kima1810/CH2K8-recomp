@@ -34,6 +34,7 @@ param(
     [ValidateSet(0,1,2,4)][int]$SparseAllocationMiB = 0,
     [switch]$PresentStats,
     [switch]$StockDemo,
+    [ValidateSet('original', 'monitor-vsync', 'uncapped')][string]$FramePacing = 'original',
     [switch]$Visible,
     [ValidateRange(0, 0x7FFFFFFFFFFFFFFF)][long]$CpuAffinityMask = 0,
     [ValidateSet('default','baseline','optimized')][string]$PresentPacing = 'default',
@@ -88,6 +89,7 @@ $backend = if ($Profile.StartsWith('vulkan')) { 'vulkan' } else { 'd3d12' }
 $arguments = @('--gpu_plugin=xenos', "--ch2k8_renderer=$backend",
     "--game_data_root=$GameData", "--user_data_root=$UserData",
     '--resolution=1280x720', '--video_mode_refresh_rate=60',
+    "--ch2k8_frame_pacing=$FramePacing",
     '--no-fullscreen', '--no-fullscreen_exclusive',
     "--log_file=$(Join-Path $runRoot 'runtime.log')",
     "--ch2k8_frame_log=$(Join-Path $runRoot 'guest-frames.csv')",
@@ -296,6 +298,7 @@ $configuration = [ordered]@{
     shared_upload_trim = $SharedUploadTrim
     shared_upload_reuse = $SharedUploadReuse
     presentmon = $PresentMon
+    frame_pacing = $FramePacing
     visible_window = [bool]$Visible
     cpu_affinity_mask = ('0x{0:x}' -f $CpuAffinityMask)
 }

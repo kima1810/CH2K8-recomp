@@ -8,6 +8,7 @@ param(
     [ValidateSet('auto', 'native', 'accurate')][string]$RenderPath = 'auto',
     [ValidateSet('1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160')]
     [string]$Resolution = '1280x720',
+    [ValidateSet('original', 'monitor-vsync', 'uncapped')][string]$FramePacing = 'original',
     [ValidateRange(24, 240)][int]$RefreshRate = 60,
     [ValidateSet('windowed', 'borderless', 'exclusive')][string]$WindowMode = 'windowed',
     [string]$GameData,
@@ -244,7 +245,7 @@ function Import-Ch2k8Iso {
 }
 
 function Get-LaunchConfiguration {
-    param([string]$Backend, [string]$Size, [int]$Hertz, [string]$Mode, [string]$Data, [string]$Program, [string]$Path = 'auto', [switch]$AllowMissing)
+    param([string]$Backend, [string]$Size, [int]$Hertz, [string]$Mode, [string]$Data, [string]$Program, [string]$Path = 'auto', [switch]$AllowMissing, [string]$Pacing = $FramePacing)
     if ($Backend -notin @('d3d12', 'vulkan')) { throw 'Choose a supported renderer.' }
     if ($Path -notin @('auto', 'native', 'accurate')) { throw 'Choose a supported rendering mode.' }
     if ($Size -notmatch '^(1280x720|1600x900|1920x1080|2560x1440|3840x2160)$') {
@@ -270,6 +271,7 @@ function Get-LaunchConfiguration {
     $arguments = @('--gpu_plugin=xenos', "--ch2k8_renderer=$Backend",
         "--game_data_root=$Data", "--user_data_root=$userData",
         "--resolution=$Size", "--video_mode_refresh_rate=$Hertz", '--ch2k8_guest_refresh_rate=60')
+    if ($Pacing -ne 'original') { $arguments += "--ch2k8_frame_pacing=$Pacing" }
     if ($Mode -eq 'windowed') { $arguments += @('--no-fullscreen', '--no-fullscreen_exclusive') }
     elseif ($Mode -eq 'exclusive') { $arguments += @('--fullscreen', '--fullscreen_exclusive') }
     else { $arguments += @('--fullscreen', '--no-fullscreen_exclusive') }
@@ -476,6 +478,7 @@ try {
         if (-not $PSBoundParameters.ContainsKey('RenderPath') -and $saved.render_path -in @('auto', 'native', 'accurate')) { $RenderPath = $saved.render_path }
         if (-not $PSBoundParameters.ContainsKey('Resolution') -and $saved.resolution -match '^(1280x720|1600x900|1920x1080|2560x1440|3840x2160)$') { $Resolution = $saved.resolution }
         if (-not $PSBoundParameters.ContainsKey('RefreshRate') -and $saved.refresh_rate -ge 24 -and $saved.refresh_rate -le 240) { $RefreshRate = [int]$saved.refresh_rate }
+        if (-not $PSBoundParameters.ContainsKey('FramePacing') -and $saved.frame_pacing -in @('original', 'monitor-vsync', 'uncapped')) { $FramePacing = $saved.frame_pacing }
         if (-not $PSBoundParameters.ContainsKey('WindowMode') -and $saved.window_mode -in @('windowed', 'borderless', 'exclusive')) { $WindowMode = $saved.window_mode }
         if (-not $PSBoundParameters.ContainsKey('GameData') -and $saved.game_data) { $GameData = [string]$saved.game_data }
         if ($runtimeRoot -ieq $repoRoot -and -not $PSBoundParameters.ContainsKey('Executable') -and $saved.executable -and (Test-Path -LiteralPath (Join-Path $repoRoot 'port/ch2k8_manifest.toml')) -and (Test-Path -LiteralPath $saved.executable -PathType Leaf)) { $Executable=[string]$saved.executable }
@@ -535,9 +538,13 @@ $rate.Minimum = 24; $rate.Maximum = 240; $rate.Value = $RefreshRate
 $rate.Location = New-Object System.Drawing.Point(326, 181)
 $rate.Size = New-Object System.Drawing.Size(260, 30)
 $form.Controls.Add($rate)
-$null = Add-Label 'Rendering mode' 24 229 560
-$renderMode = Add-Choice @('Automatic', 'Native render targets', 'Accurate Xbox blending') 24 255 562
+$null = Add-Label 'Rendering mode' 24 229
+$renderMode = Add-Choice @('Automatic', 'Native render targets', 'Accurate Xbox blending') 24 255
 $renderMode.SelectedIndex = @('auto', 'native', 'accurate').IndexOf($RenderPath)
+$null = Add-Label 'Frame pacing' 326 229
+$pacingMode = Add-Choice @('Original', 'Monitor VSync', 'Uncapped') 326 255
+$pacingValues = @('original', 'monitor-vsync', 'uncapped')
+$pacingMode.SelectedIndex = $pacingValues.IndexOf($FramePacing)
 $hint = Add-Label 'Automatic uses tested native D3D12 rendering. Accurate Xbox blending is the compatibility fallback; Vulkan native targets remain experimental.' 24 296 570
 $hint.ForeColor = [System.Drawing.Color]::Silver
 $hint.Height = 40
@@ -719,13 +726,14 @@ $play.Add_Click({
     try {
         $selectedBackend = @('d3d12', 'vulkan')[$backend.SelectedIndex]
         $selectedMode = @('windowed', 'borderless', 'exclusive')[$mode.SelectedIndex]
+        $selectedPacing = $pacingValues[$pacingMode.SelectedIndex]
         $selectedPath = @('auto', 'native', 'accurate')[$renderMode.SelectedIndex]
-        $configuration = Get-LaunchConfiguration $selectedBackend ([string]$size.SelectedItem) ([int]$rate.Value) $selectedMode $dataBox.Text $Executable $selectedPath
+        $configuration = Get-LaunchConfiguration $selectedBackend ([string]$size.SelectedItem) ([int]$rate.Value) $selectedMode $dataBox.Text $Executable $selectedPath -Pacing $selectedPacing
         $progressFile=Join-Path ([IO.Path]::GetTempPath()) ('ch2k8-launch-'+[guid]::NewGuid().ToString('N')+'.json')
         $workerArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$PSCommandPath,
             '-InstallationRoot',$repoRoot,'-Launch','-Renderer',$selectedBackend,
             '-RenderPath',$selectedPath,'-Resolution',[string]$size.SelectedItem,
-            '-RefreshRate',[string]$rate.Value,'-WindowMode',$selectedMode,
+            '-RefreshRate',[string]$rate.Value,'-WindowMode',$selectedMode,'-FramePacing',$selectedPacing,
             '-GameData',$dataBox.Text,'-Executable',$configuration.executable,'-LaunchProgressFile',$progressFile)
         if($WithoutMods){$workerArgs+='-WithoutMods'}
         if($ModCacheDirectory){$workerArgs+=@('-ModCacheDirectory',$ModCacheDirectory)}
@@ -788,7 +796,7 @@ $play.Add_Click({
         }
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $settingsPath) -Force
         @{ renderer = $selectedBackend; render_path = $selectedPath; resolution = [string]$size.SelectedItem;
-           refresh_rate = [int]$rate.Value; window_mode = $selectedMode;
+           refresh_rate = [int]$rate.Value; window_mode = $selectedMode; frame_pacing = $selectedPacing;
            game_data = $dataBox.Text; executable = $configuration.executable } | ConvertTo-Json | Set-Content -LiteralPath $settingsPath -Encoding utf8
         $form.Close()
     } catch {

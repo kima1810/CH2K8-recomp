@@ -72,3 +72,30 @@ def test_boot_demo_patch_is_scoped_idempotent_and_fails_closed(tmp_path):
     selector.write_text(source.replace("0x84BFDC04", "0x84BFDC08"))
     with pytest.raises(ValueError, match="patch site changed"):
         prepare_boot_demo(tmp_path)
+def test_bulk_fill_codegen_retains_the_guest_loop_and_requires_the_pinned_body(tmp_path, monkeypatch):
+    import hashlib
+
+    import bulk_fill_codegen
+
+    path = tmp_path / "test_recomp.0.cpp"
+    original = (
+        "DEFINE_REX_FUNC(sub_84DF28D0) {\n"
+        "loc_84DF2908:\n"
+        "\tREX_STORE_U32(ctx.r6.u32, ctx.r4.u32);\n"
+        "loc_84DF2920:\n"
+        "\treturn;\n"
+        "}\n"
+    )
+    path.write_text(original)
+    assert not bulk_fill_codegen.prepare_directory(tmp_path)
+    assert path.read_text() == original
+
+    fingerprint = hashlib.sha256(original.rstrip("\n").encode()).hexdigest()
+    monkeypatch.setattr(bulk_fill_codegen, "FINGERPRINT", fingerprint)
+    assert bulk_fill_codegen.prepare_directory(tmp_path)
+    prepared = path.read_text()
+    assert prepared.count("Ch2k8TryBulkFill(") == 1
+    assert prepared.index("Ch2k8TryBulkFill(") < prepared.index("loc_84DF2908:")
+    assert prepared[prepared.index("loc_84DF2908:"):] == original[original.index("loc_84DF2908:"):]
+    assert not bulk_fill_codegen.prepare_directory(tmp_path)
+    assert path.read_text() == prepared

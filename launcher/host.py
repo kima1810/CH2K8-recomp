@@ -33,9 +33,10 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 RENDERERS = ("d3d12", "vulkan")
 RENDER_PATHS = ("auto", "native", "accurate")
 RESOLUTIONS = ("1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160")
+FRAME_PACING = ("original", "monitor-vsync", "uncapped")
 WINDOW_MODES = ("windowed", "borderless", "exclusive")
 DEFAULTS = {"renderer": "d3d12", "render_path": "auto", "resolution": "1280x720",
-            "refresh_rate": 60, "window_mode": "windowed", "game_data": ""}
+            "refresh_rate": 60, "frame_pacing": "original", "window_mode": "windowed", "game_data": ""}
 LINKS = {
     "discord": "https://discord.gg/FhBHUdQ9h",
     "recomp": "https://github.com/kima1810/CH2K8-recomp",
@@ -75,6 +76,7 @@ def load_settings():
     if saved.get("resolution") in RESOLUTIONS: s["resolution"] = saved["resolution"]
     if isinstance(saved.get("refresh_rate"), int) and 24 <= saved["refresh_rate"] <= 240:
         s["refresh_rate"] = saved["refresh_rate"]
+    if saved.get("frame_pacing") in FRAME_PACING: s["frame_pacing"] = saved["frame_pacing"]
     if saved.get("window_mode") in WINDOW_MODES: s["window_mode"] = saved["window_mode"]
     if isinstance(saved.get("game_data"), str): s["game_data"] = saved["game_data"]
     return s, saved
@@ -86,6 +88,7 @@ def save_settings(changes):
         if key == "renderer" and value in RENDERERS: s[key] = value
         elif key == "render_path" and value in RENDER_PATHS: s[key] = value
         elif key == "resolution" and value in RESOLUTIONS: s[key] = value
+        elif key == "frame_pacing" and value in FRAME_PACING: s[key] = value
         elif key == "window_mode" and value in WINDOW_MODES: s[key] = value
         elif key == "refresh_rate":
             value = int(value)
@@ -265,7 +268,8 @@ def start_play(with_mods):
                               "after": (lambda n=d.name: mark_applied(n, game_dir, True))})
     launch = powershell_cmd() + ["-File", str(LAUNCH_PS1), "-Launch", "-Renderer", s["renderer"],
                                  "-RenderPath", s["render_path"], "-Resolution", s["resolution"],
-                                 "-RefreshRate", str(s["refresh_rate"]), "-WindowMode", s["window_mode"]]
+                                 "-RefreshRate", str(s["refresh_rate"]), "-WindowMode", s["window_mode"],
+                                 "-FramePacing", s["frame_pacing"]]
     if s["game_data"]: launch += ["-GameData", str(game_dir)]
     steps.append({"label": "Starting the game", "cmd": launch, "cwd": str(REPO), "timeout": 3600})
     with LOCK:
