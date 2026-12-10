@@ -52,3 +52,31 @@ def test_sdk_rewrite_is_corrected_before_comparing_final_output(tmp_path, monkey
     assert "int32_t" not in source.read_text()
     assert (source.stat().st_mtime_ns != before) is body_changed
     assert ("// new body" in source.read_text()) is body_changed
+
+def test_bulk_fill_codegen_retains_the_guest_loop_and_requires_the_pinned_body(tmp_path, monkeypatch):
+    import hashlib
+
+    import bulk_fill_codegen
+
+    path = tmp_path / "test_recomp.0.cpp"
+    original = (
+        "DEFINE_REX_FUNC(sub_84DF28D0) {\n"
+        "loc_84DF2908:\n"
+        "\tREX_STORE_U32(ctx.r6.u32, ctx.r4.u32);\n"
+        "loc_84DF2920:\n"
+        "\treturn;\n"
+        "}\n"
+    )
+    path.write_text(original)
+    assert not bulk_fill_codegen.prepare_directory(tmp_path)
+    assert path.read_text() == original
+
+    fingerprint = hashlib.sha256(original.rstrip("\n").encode()).hexdigest()
+    monkeypatch.setattr(bulk_fill_codegen, "FINGERPRINT", fingerprint)
+    assert bulk_fill_codegen.prepare_directory(tmp_path)
+    prepared = path.read_text()
+    assert prepared.count("Ch2k8TryBulkFill(") == 1
+    assert prepared.index("Ch2k8TryBulkFill(") < prepared.index("loc_84DF2908:")
+    assert prepared[prepared.index("loc_84DF2908:"):] == original[original.index("loc_84DF2908:"):]
+    assert not bulk_fill_codegen.prepare_directory(tmp_path)
+    assert path.read_text() == prepared
