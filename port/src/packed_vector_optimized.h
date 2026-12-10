@@ -23,14 +23,16 @@ inline void Ch2k8PackBiased64(PPCVRegister &destination,
   auto clamped =
       simde_mm_min_epi32(simde_mm_max_epi32(value, minimum), maximum);
   clamped = simde_mm_blendv_epi8(clamped, minimum, nan);
-  // Form x/y and z/w pairs in separate 64-bit lanes, then join them.
-  // This keeps the bit packing in SIMD registers until the final write.
-  const auto ordered = simde_mm_shuffle_epi32(clamped, 0x1B);
-  const auto even = simde_mm_and_si128(ordered, simde_mm_set_epi32(0, 0xFFFFF, 0, 0xFFFFF));
-  const auto odd = simde_mm_and_si128(ordered, simde_mm_set_epi32(0xF, 0, 0xFFFFF, 0));
-  const auto pairs = simde_mm_or_si128(even, simde_mm_srli_epi64(odd, 12));
-  const auto upper = simde_mm_slli_epi64(simde_mm_srli_si128(pairs, 8), 40);
-  scratch.u64[0] = uint64_t(simde_mm_cvtsi128_si64(simde_mm_or_si128(pairs, upper)));
+  // x/z start on byte boundaries. Gather y/w four bits early and shift
+  // their bytes together. Keep the packed result in its original 64-bit lane.
+  const auto fields = simde_mm_and_si128(
+      clamped, simde_mm_set_epi32(0xFFFFF, 0xFFFFF, 0xFFFFF, 0xF));
+  const auto xz = simde_mm_shuffle_epi8(fields, simde_mm_setr_epi8(
+      12, 13, 14, -1, -1, 4, 5, 6, -1, -1, -1, -1, -1, -1, -1, -1));
+  const auto yw = simde_mm_shuffle_epi8(fields, simde_mm_setr_epi8(
+      -1, -1, 8, 9, 10, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, -1));
+  scratch.u64[0] = uint64_t(simde_mm_cvtsi128_si64(
+      simde_mm_or_si128(xz, simde_mm_slli_epi64(yw, 4))));
   scratch.u32[2] = 0x4040000F;
   temporary.u32 = uint32_t(simde_mm_cvtsi128_si32(clamped));
   destination.u64[half] = scratch.u64[0];

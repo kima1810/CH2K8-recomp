@@ -279,7 +279,10 @@ function Get-LaunchConfiguration {
         $target = if ($Path -eq 'accurate') { 'rov' } else { 'rtv' }
         $arguments += "--render_target_path_d3d12=$target"
         if ($target -eq 'rtv') {
-            $arguments += @('--execute_unclipped_draw_vs_on_cpu', '--no-async_shader_compilation')
+            $arguments += @('--execute_unclipped_draw_vs_on_cpu', '--no-async_shader_compilation',
+                '--ch2k8_skip_empty_render_target_transfers', '--ch2k8_native_gamma_resolve', '--ch2k8_repeat_render_targets',
+                '--ch2k8_sparse_heap_mib=1', '--ch2k8_rtv_texture_signs',
+                '--ch2k8_rtv_texture_fetch')
         }
     } else {
         $target = if ($Path -eq 'native') { 'fbo' } else { 'fsi' }

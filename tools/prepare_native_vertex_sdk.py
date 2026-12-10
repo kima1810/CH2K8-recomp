@@ -38,7 +38,7 @@ def patch_vertex_fetch_v1(text):
     return text[:start]+specialized+original+'  }\n\n'+text[end:]
 
 
-def patch_vertex_fetch(text):
+def patch_vertex_fetch_memory(text):
     text=patch_vertex_fetch_v1(text)
     marker='// CH2K8 static vertex memory binding v1'
     if marker in text:return text
@@ -55,12 +55,57 @@ def patch_vertex_fetch(text):
     return text[:start]+part+text[end:]
 
 
+def patch_vertex_fetch_rtv_signs(text):
+    text = patch_vertex_fetch_memory(text)
+    marker = '// CH2K8 static RTV texture signs'
+    if marker in text:
+        return text
+    return replace_once(text, '    uint32_t signs_shift = (tfetch_index & 3) * 8;', f'''    {marker}
+    if (current_shader().type() == xenos::ShaderType::kPixel && !edram_rov_used_ &&
+        tfetch_index < ch2k8::kRtvTextureSigns.size() &&
+        GetDxbcShaderModification().pixel.native_pixel_state == ch2k8::kRtvStaticTextureSigns) {{
+      signs_uint_src = dxbc::Src::LU(ch2k8::kRtvTextureSigns[0]);
+    }}
+    uint32_t signs_shift = (tfetch_index & 3) * 8;''')
+
+
+def patch_vertex_fetch(text):
+    text = patch_vertex_fetch_rtv_signs(text)
+    if '  const bool static_rtv_fetch = ' in text:
+        return text
+    text = replace_once(text, '  uint32_t tfetch_index = instr.operands[1].storage_index;',
+                        '''  uint32_t tfetch_index = instr.operands[1].storage_index;
+  const bool static_rtv_fetch = current_shader().type() == xenos::ShaderType::kPixel &&
+      !edram_rov_used_ && tfetch_index < ch2k8::kRtvTextureSizes.size() &&
+      GetDxbcShaderModification().pixel.native_pixel_state == ch2k8::kRtvStaticTextureFetch;
+  const auto fetch_size = [&]() {
+    return static_rtv_fetch ? dxbc::Src::LU(ch2k8::kRtvTextureSizes[tfetch_index])
+                            : RequestTextureFetchConstantWord(tfetch_index, 2);
+  };''')
+    dynamic_sizes = 'RequestTextureFetchConstantWord(tfetch_index, 2));'
+    if text.count(dynamic_sizes) != 4:
+        raise ValueError('Unrecognized DXBC texture size reads')
+    text = text.replace(dynamic_sizes, 'fetch_size());')
+    text = replace_once(text, '        GetDxbcShaderModification().pixel.native_pixel_state == ch2k8::kRtvStaticTextureSigns)',
+                        '        ch2k8::HasRtvStaticTextureSigns(GetDxbcShaderModification().pixel.native_pixel_state))')
+    text = replace_once(text, '''        a_.OpIBFE(lod_dest, dxbc::Src::LU(10), dxbc::Src::LU(12),
+                  RequestTextureFetchConstantWord(tfetch_index, 4));''',
+                        '''        a_.OpIBFE(lod_dest, dxbc::Src::LU(10), dxbc::Src::LU(12),
+                  static_rtv_fetch ? dxbc::Src::LU(0) : RequestTextureFetchConstantWord(tfetch_index, 4));''')
+    return replace_once(text, '''    a_.OpIBFE(dxbc::Dest::R(exp_adjust_temp, 0b0001), dxbc::Src::LU(6), dxbc::Src::LU(13),
+              RequestTextureFetchConstantWord(tfetch_index, 3));''',
+                        '''    a_.OpIBFE(dxbc::Dest::R(exp_adjust_temp, 0b0001), dxbc::Src::LU(6), dxbc::Src::LU(13),
+              static_rtv_fetch ? dxbc::Src::LU(0) : RequestTextureFetchConstantWord(tfetch_index, 3));''')
+
+
 def prepare_native_vertex(source):
     relative='src/graphics/pipeline/shader/dxbc_translator_fetch.cpp'
     original=subprocess.check_output(['git','-C',str(source),'show','HEAD:'+relative],text=True)
     expected=patch_vertex_fetch(original)
     path=source/relative
-    if path.read_text(encoding='utf-8') not in (original,patch_vertex_fetch_v1(original),expected):
+    if path.read_text(encoding='utf-8') not in (original,patch_vertex_fetch_v1(original),
+                                               patch_vertex_fetch_memory(original),
+                                               patch_vertex_fetch_rtv_signs(original),expected):
         raise ValueError('Unreviewed native vertex shader source')
     if path.read_text(encoding='utf-8')!=expected:
         path.write_text(expected,encoding='utf-8',newline='\n')

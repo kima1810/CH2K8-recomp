@@ -17,7 +17,8 @@ def summarize(path, start=0.0, end=math.inf):
                         and (key != 'submit_interval_ms' or float(row[key]) > 0))
         if values:
             result['metrics_ms'][key] = {'p50': values[(len(values)-1)//2],
-                'p95': values[math.ceil(len(values)*.95)-1], 'mean': sum(values)/len(values)}
+                'p95': values[math.ceil(len(values)*.95)-1],
+                'p99': values[math.ceil(len(values)*.99)-1], 'mean': sum(values)/len(values)}
     interval = result['metrics_ms'].get('submit_interval_ms', {}).get('p50')
     result['median_submission_hz'] = 1000/interval if interval else None
     return result

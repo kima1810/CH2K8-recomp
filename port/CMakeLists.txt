@@ -64,6 +64,8 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_batch_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_ram_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_input_codegen.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/boot_demo_codegen.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/gpu_wait_codegen.py")
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/gpu_wait_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/parallel_animation_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_jobs_codegen.py"
@@ -92,6 +94,7 @@ endif()
 set(CH2K8_SOURCES
     src/main.cpp
     src/frame_timing.cpp
+    src/boot_demo_benchmark.cpp
     src/frame_pacing.cpp
     src/output_capture.cpp
     src/hot_functions.cpp

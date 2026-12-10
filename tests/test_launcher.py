@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize('backend,mode,flags', [
-    ('d3d12', 'windowed', ['--no-fullscreen', '--render_target_path_d3d12=rtv', '--execute_unclipped_draw_vs_on_cpu', '--no-async_shader_compilation']),
+    ('d3d12', 'windowed', ['--no-fullscreen', '--render_target_path_d3d12=rtv', '--execute_unclipped_draw_vs_on_cpu', '--no-async_shader_compilation', '--ch2k8_skip_empty_render_target_transfers']),
     ('vulkan', 'exclusive', ['--fullscreen', '--fullscreen_exclusive', '--render_target_path_vulkan=fsi']),
     ('vulkan', 'borderless', ['--fullscreen', '--no-fullscreen_exclusive', '--render_target_path_vulkan=fsi']),
 ])
@@ -37,8 +37,13 @@ def test_launcher_builds_explicit_backend_and_display_args(tmp_path, backend, mo
     assert '--video_mode_refresh_rate=120' in arguments
     assert '--ch2k8_guest_refresh_rate=60' in arguments
     assert all(flag in arguments for flag in flags)
+    assert '--ch2k8_fixed_boot_demo' not in arguments
+    assert ('--ch2k8_sparse_heap_mib=1' in arguments) == (backend == 'd3d12')
+    for flag in ('--ch2k8_rtv_texture_signs', '--ch2k8_rtv_texture_fetch'):
+        assert (flag in arguments) == (backend == 'd3d12')
     if backend == 'vulkan':
         assert not any('render_target_path_d3d12' in arg for arg in arguments)
+        assert '--ch2k8_skip_empty_render_target_transfers' not in arguments
     # A missing disc must fail before launching or saving configuration.
     (data/'default.xex').unlink()
     failure = subprocess.run(command, capture_output=True, text=True)
@@ -72,6 +77,12 @@ def test_launcher_selects_native_or_accurate_targets(tmp_path, backend, path, ta
     synchronous='--no-async_shader_compilation' in arguments
     assert bounded == (backend=='d3d12' and path=='native')
     assert synchronous == bounded
+    assert ('--ch2k8_skip_empty_render_target_transfers' in arguments) == bounded
+    assert ('--ch2k8_native_gamma_resolve' in arguments) == bounded
+    assert ('--ch2k8_repeat_render_targets' in arguments) == bounded
+    assert ('--ch2k8_sparse_heap_mib=1' in arguments) == bounded
+    assert ('--ch2k8_rtv_texture_signs' in arguments) == bounded
+    assert ('--ch2k8_rtv_texture_fetch' in arguments) == bounded
 
 
 def fake_pe(import_dll=None):

@@ -419,6 +419,29 @@ def prepare_native_gpu(source):
         if '/d3d12/' not in relative and '/vulkan/' not in relative:
             pre_wait_variants = (patch_sync_progress(expected, 'common'),)
         if '/d3d12/' in relative:
+            from prepare_native_assets_sdk import patch_d3d12_draw_upload_sources
+            from prepare_page_refresh_compare_sdk import patch_page_refresh_comparison
+            from prepare_vertex_upload_copy_sdk import patch_vertex_upload_submission
+            from prepare_native_draw_sdk import patch_draw_command_processor
+            from prepare_vertex_residency_sdk import patch_vertex_residency_processor
+            from prepare_native_primitives_sdk import patch_native_primitive_processor
+            from prepare_native_draw_reuse_sdk import patch_draw_reuse_processor
+            from prepare_native_constant_buffers_sdk import (patch_native_constant_buffers_processor,
+                                                             patch_native_float_payload_processor)
+            from prepare_live_geometry_sdk import patch_live_geometry_processor
+            attributed_uploads = patch_d3d12_draw_upload_sources(with_sync)
+            staged_uploads = patch_vertex_upload_submission(attributed_uploads)
+            page_refresh = patch_page_refresh_comparison(staged_uploads)
+            native_draw = patch_draw_command_processor(page_refresh)
+            vertex_residency = patch_vertex_residency_processor(native_draw)
+            native_primitives = patch_native_primitive_processor(vertex_residency)
+            draw_reuse = patch_draw_reuse_processor(native_primitives)
+            constants = patch_native_constant_buffers_processor(draw_reuse)
+            float_payloads = patch_native_float_payload_processor(constants)
+            if current in (attributed_uploads, staged_uploads, page_refresh, native_draw,
+                           vertex_residency, native_primitives, draw_reuse,
+                           constants, float_payloads, patch_live_geometry_processor(float_payloads)):
+                expected = current
             pre_cull = patch_backend_float_pack(original, 'd3d12')
             pre_wait_variants = tuple(patch_sync_attribution(patch(original, 'd3d12'), 'd3d12')
                 for patch in (patch_backend_v5, patch_backend_full_write, patch_backend_geometry_v1))

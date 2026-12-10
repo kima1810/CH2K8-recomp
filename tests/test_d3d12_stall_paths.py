@@ -719,6 +719,78 @@ int main() {
 ''')
 
 
+def test_shared_invalidation_caps_only_speculative_pages(sdk_source, tmp_path):
+    from prepare_native_assets_sdk import patch_shared_invalidation_window
+
+    original = subprocess.check_output([
+        'git', '-C', str(sdk_source), 'show', 'HEAD:src/graphics/shared_memory.cpp',
+    ], text=True)
+    source = patch_shared_invalidation_window(original)
+    assert patch_shared_invalidation_window(source) == source
+    start = source.index('std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(')
+    end = source.index('bool SharedMemory::EnsureHostGpuMemoryAllocated(', start)
+    execute(tmp_path, r'''
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cassert>
+#include <cstdint>
+#include <random>
+#include <utility>
+namespace rex {
+int lzcnt(uint64_t bits) { return std::countl_zero(bits); }
+uint8_t tzcnt(uint64_t bits) { return uint8_t(std::countr_zero(bits)); }
+}
+struct SharedMemory {
+  static constexpr uint32_t kBufferSize = 128 * 4096;
+  uint32_t page_size_log2_ = 12, cpu_invalidation_page_mask_ = 63;
+  std::array<uint64_t, 2> system_page_flags_valid_{UINT64_MAX, UINT64_MAX};
+  std::array<uint64_t, 2> system_page_flags_valid_and_gpu_written_{};
+  struct { int Acquire() { return 0; } } global_critical_region_;
+  std::pair<uint32_t, uint32_t> watched;
+  void FireWatches(uint32_t first, uint32_t last, bool gpu) {
+    assert(!gpu);
+    watched = {first, last};
+  }
+  std::pair<uint32_t, uint32_t> MemoryInvalidationCallback(uint32_t, uint32_t, bool);
+};
+'''+source[start:end]+r'''
+int main() {
+  std::mt19937_64 rng(7519);
+  for (uint32_t pages : {1u, 4u, 16u, 64u}) {
+    for (unsigned trial = 0; trial < 8000; ++trial) {
+      SharedMemory memory;
+      memory.cpu_invalidation_page_mask_ = pages - 1;
+      const std::array<uint64_t, 2> gpu{rng() & rng(), rng() & rng()};
+      memory.system_page_flags_valid_and_gpu_written_ = gpu;
+      const uint32_t first = uint32_t(rng() % 128);
+      const uint32_t last = first + uint32_t(rng() % (128 - first));
+      const bool exact = trial % 4 == 0;
+      auto gpu_written = [&](uint32_t page) {
+        return (gpu[page / 64] >> (page % 64)) & 1;
+      };
+      uint32_t expected_first = first, expected_last = last;
+      if (!exact) {
+        while (expected_first % pages && !gpu_written(expected_first - 1)) --expected_first;
+        while ((expected_last + 1) % pages && !gpu_written(expected_last + 1)) ++expected_last;
+      }
+      const auto result = memory.MemoryInvalidationCallback(
+          first * 4096 + 17, (last - first) * 4096 + 1, exact);
+      assert(result.first == expected_first * 4096);
+      assert(result.second == (expected_last - expected_first + 1) * 4096);
+      assert(memory.watched == std::make_pair(expected_first, expected_last));
+      for (uint32_t page = 0; page < 128; ++page) {
+        const bool valid = page < expected_first || page > expected_last;
+        assert(((memory.system_page_flags_valid_[page / 64] >> (page % 64)) & 1) == valid);
+        assert(((memory.system_page_flags_valid_and_gpu_written_[page / 64] >>
+                 (page % 64)) & 1) == (valid && gpu_written(page)));
+      }
+    }
+  }
+}
+''')
+
+
 def test_short_gpu_waits_fall_back_on_timer_failure(sdk_source, tmp_path):
     from prepare_native_gpu_sdk import patch_common
 

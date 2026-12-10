@@ -131,3 +131,18 @@ tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent -ShaderCompilation synchr
 tools/benchmark_gpu_path.ps1 -Profile d3d12-rtv-extent -ShaderCompilation synchronous -GpuStats -PresentStats -Visible -PresentPacing baseline
 python tools/summarize_present_stats.py RUN/runtime.log --after-seconds 120
 ```
+
+
+## December compiler comparison
+
+ThinLTO alone had little effect on held-tipoff submission intervals. A
+Windows Clang build using ThinLTO and samples from ordinary gameplay used
+2.2% and 4.7% less process CPU time per guest submission across two
+oppositely ordered Duke versus North Carolina comparisons. The mean
+submission interval changed by 0.11 ms and 0.56 ms. The result supports
+an optional local build profile. It does not establish a display-FPS gain.
+
+Pass the matching LLVM sample profile as `CH2K8_CLANG_SAMPLE_PROFILE`
+and the sampled source basenames as the semicolon-separated
+`CH2K8_CLANG_SAMPLE_SOURCES`. These settings enable ThinLTO for generated
+game code and retain the Release floating-point options.

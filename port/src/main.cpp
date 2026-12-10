@@ -1,4 +1,5 @@
 #include "native_gpu_wait.h"
+#include "boot_demo_benchmark.h"
 #include "frame_pacing.h"
 // ch2k8 - ReXGlue Recompiled Project
 //
@@ -21,7 +22,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <optional>
 #include <thread>
 
 REXCVAR_DEFINE_BOOL(ch2k8_native_gpu_wait,true,"CH2K8/Performance",
@@ -110,6 +113,43 @@ REXCVAR_DEFINE_STRING(
 #include <windows.h>
 #include "crash_report.h"
 
+REXCVAR_DEFINE_BOOL(ch2k8_video_memory_stats, false, "CH2K8/Diagnostics",
+                    "Sample D3D12 process video memory usage and budgets")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+static std::jthread StartVideoMemorySampling(rex::ui::GraphicsProvider* graphics_provider) {
+  using Microsoft::WRL::ComPtr;
+  auto* provider = dynamic_cast<rex::ui::d3d12::D3D12Provider*>(graphics_provider);
+  if (!provider) return {};
+
+  ComPtr<IDXGIFactory4> factory;
+  ComPtr<IDXGIAdapter3> adapter;
+  if (FAILED(provider->GetDXGIFactory()->QueryInterface(IID_PPV_ARGS(factory.GetAddressOf()))) ||
+      FAILED(factory->EnumAdapterByLuid(provider->GetDevice()->GetAdapterLuid(),
+                                        IID_PPV_ARGS(adapter.GetAddressOf())))) {
+    REXLOG_WARN("CH2K8 video memory sampling could not open the D3D12 device adapter");
+    return {};
+  }
+
+  return std::jthread([adapter](std::stop_token stop) {
+    using namespace std::chrono_literals;
+    while (!stop.stop_requested()) {
+      DXGI_QUERY_VIDEO_MEMORY_INFO local{}, nonlocal{};
+      if (FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) ||
+          FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonlocal))) {
+        REXLOG_WARN("CH2K8 video memory sampling could not query the DXGI budgets");
+        return;
+      }
+      REXLOG_INFO("CH2K8_GPU_MEMORY local_bytes={} local_budget_bytes={} "
+                  "nonlocal_bytes={} nonlocal_budget_bytes={}",
+                  local.CurrentUsage, local.Budget, nonlocal.CurrentUsage, nonlocal.Budget);
+      for (int tick = 0; tick < 10 && !stop.stop_requested(); ++tick) {
+        std::this_thread::sleep_for(100ms);
+      }
+    }
+  });
+}
+
 REXCVAR_DEFINE_STRING(
     ch2k8_gpu_capture, "", "CH2K8/Diagnostics",
     "Opt-in RenderDoc capture filename prefix (requires injected RenderDoc)");
@@ -117,7 +157,7 @@ REXCVAR_DEFINE_STRING(ch2k8_gpu_capture_trigger, "", "CH2K8/Diagnostics",
     "Optional filename: begin the device capture when this file exists");
 REXCVAR_DEFINE_INT32(
     ch2k8_gpu_capture_delay, 120, "CH2K8/Diagnostics",
-    "Seconds after runtime setup before an automated GPU capture")
+    "Seconds after runtime setup or the benchmark tipoff before an automated GPU capture")
     .range(0, 3600);
 #endif
 
@@ -276,15 +316,35 @@ protected:
     REXLOG_INFO("CH2K8 guarded RAM-store path: {}", ram);
     REXLOG_INFO("CH2K8 checked vector reloads: {}", REXCVAR_GET(ch2k8_guarded_vector_store));
     const auto output_prefix = REXCVAR_GET(ch2k8_output_capture);
+    const bool wait_for_tipoff = Ch2k8BootDemoEnabled();
+    std::future<void> device_capture_finished;
+#ifdef _WIN32
+    const auto capture_prefix = REXCVAR_GET(ch2k8_gpu_capture);
+    std::optional<std::promise<void>> device_capture_completion;
+    if (wait_for_tipoff && !capture_prefix.empty() && !output_prefix.empty()) {
+      device_capture_completion.emplace();
+      device_capture_finished = device_capture_completion->get_future();
+    }
+#endif
     auto graphics = runtime()->graphics_system();
     if (!output_prefix.empty() && graphics && graphics->presenter()) {
       auto presenter = graphics->presenter();
       const int delay = REXCVAR_GET(ch2k8_output_capture_delay);
       const int count = REXCVAR_GET(ch2k8_output_capture_count);
       const int interval = REXCVAR_GET(ch2k8_output_capture_interval);
-      output_thread_ = std::jthread([presenter, output_prefix, delay, count,
-                                     interval](std::stop_token stop) {
+      output_thread_ = std::jthread([presenter, output_prefix, delay, count, wait_for_tipoff,
+                                     interval, device_capture_finished = std::move(device_capture_finished)](
+                                        std::stop_token stop) {
         using namespace std::chrono_literals;
+        while (wait_for_tipoff && !Ch2k8BootDemoTipoffHeld()) {
+          if (stop.stop_requested()) return;
+          std::this_thread::sleep_for(100ms);
+        }
+        // Keep the output readback off the captured GPU command stream.
+        while (device_capture_finished.valid() &&
+               device_capture_finished.wait_for(100ms) != std::future_status::ready) {
+          if (stop.stop_requested()) return;
+        }
         for (int image = 0; image < count; ++image) {
           for (int tick = 0; tick < (image ? interval : delay) * 10; ++tick) {
             if (stop.stop_requested())
@@ -315,6 +375,7 @@ protected:
           "ch2k8_present_stats",
           "ch2k8_native_present_pacing", "ch2k8_native_gpu_wait", "ch2k8_gpu_wait_stats", "ch2k8_geometry_batch",
           "ch2k8_native_pixel_state", "ch2k8_native_depth_state",
+          "ch2k8_rtv_texture_signs", "ch2k8_video_memory_stats",
           "ch2k8_native_full_write",
           "ch2k8_native_vertex_fetch", "ch2k8_vertex_fetch_compare",
           "d3d12_submit_on_primary_buffer_end",
@@ -328,8 +389,10 @@ protected:
                   rex::cvar::GetFlagByName(name));
     }
 #ifdef _WIN32
-    const auto prefix = REXCVAR_GET(ch2k8_gpu_capture);
-    if (!prefix.empty()) {
+    if (REXCVAR_GET(ch2k8_video_memory_stats) && graphics) {
+      video_memory_thread_ = StartVideoMemorySampling(graphics->provider());
+    }
+    if (!capture_prefix.empty()) {
       auto module = GetModuleHandleW(L"renderdoc.dll");
       auto get_api = module ? reinterpret_cast<pRENDERDOC_GetAPI>(
                                   GetProcAddress(module, "RENDERDOC_GetAPI"))
@@ -361,8 +424,15 @@ protected:
       const int delay = REXCVAR_GET(ch2k8_gpu_capture_delay);
       const auto trigger = REXCVAR_GET(ch2k8_gpu_capture_trigger);
       capture_thread_ =
-          std::jthread([capture, device, prefix, delay, trigger](std::stop_token stop) {
+          std::jthread([capture, device, prefix = capture_prefix, delay, trigger, wait_for_tipoff,
+                        completion = std::move(device_capture_completion)](std::stop_token stop) {
+            // Destroying the promise also wakes the readback worker on early exit.
+            (void)completion;
             using namespace std::chrono_literals;
+            while (wait_for_tipoff && !Ch2k8BootDemoTipoffHeld()) {
+              if (stop.stop_requested()) return;
+              std::this_thread::sleep_for(100ms);
+            }
             for (int tick = 0; trigger.empty() && tick < delay * 10; ++tick) {
               if (stop.stop_requested())
                 return;
@@ -406,6 +476,9 @@ protected:
     capture_thread_.request_stop();
     if (capture_thread_.joinable())
       capture_thread_.join();
+    video_memory_thread_.request_stop();
+    if (video_memory_thread_.joinable())
+      video_memory_thread_.join();
 #ifdef _WIN32
     Ch2k8RemoveMonitorVSync();
 #endif
@@ -414,6 +487,7 @@ protected:
 private:
   std::jthread output_thread_;
   std::jthread capture_thread_;
+  std::jthread video_memory_thread_;
 };
 
 REX_DEFINE_APP(ch2k8, Ch2k8App::Create)
