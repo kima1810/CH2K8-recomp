@@ -38,8 +38,16 @@ string(FIND "${CH2K8_SDK_CMAKE_CONTENT}" "${CH2K8_ORIGINAL_CODEGEN}" CH2K8_COMMA
 if(CH2K8_COMMAND_OFFSET EQUAL -1)
     message(FATAL_ERROR "Unrecognized SDK codegen command; use the documented pinned SDK")
 endif()
+set(CH2K8_CODEGEN_PASSES "" CACHE STRING "Semicolon-separated generated-code passes to enable")
+set(CH2K8_CODEGEN_PASS_ARGS "")
+foreach(pass IN LISTS CH2K8_CODEGEN_PASSES)
+    if(NOT "${pass}" MATCHES "^[a-z-]+$")
+        message(FATAL_ERROR "Invalid generated-code pass name ${pass}")
+    endif()
+    string(APPEND CH2K8_CODEGEN_PASS_ARGS " --enable-pass=${pass}")
+endforeach()
 string(REPLACE "${CH2K8_ORIGINAL_CODEGEN}"
-    "COMMAND \"${Python3_EXECUTABLE}\" \"${CMAKE_CURRENT_SOURCE_DIR}/../tools/run_codegen.py\" $<TARGET_FILE:rex::rexglue> \"${CMAKE_CURRENT_SOURCE_DIR}/ch2k8_manifest.toml\" \"${CMAKE_CURRENT_SOURCE_DIR}/generated/default\""
+    "COMMAND \"${Python3_EXECUTABLE}\" \"${CMAKE_CURRENT_SOURCE_DIR}/../tools/run_codegen.py\" $<TARGET_FILE:rex::rexglue> \"${CMAKE_CURRENT_SOURCE_DIR}/ch2k8_manifest.toml\" \"${CMAKE_CURRENT_SOURCE_DIR}/generated/default\"${CH2K8_CODEGEN_PASS_ARGS}"
     CH2K8_SDK_CMAKE_CONTENT "${CH2K8_SDK_CMAKE_CONTENT}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rexglue.cmake"
     CONTENT "${CH2K8_SDK_CMAKE_CONTENT}" @ONLY)
@@ -51,6 +59,7 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/run_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/fix_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/optimize_codegen.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/general_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/prove_vector_store_ranges.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_batch_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_ram_codegen.py"
@@ -142,6 +151,7 @@ if(TARGET ch2k8_recomp)
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/run_codegen.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/fix_codegen.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/optimize_codegen.py"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/general_codegen.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/prove_vector_store_ranges.py"
         COMMAND "${CMAKE_COMMAND}" -E touch
                 "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
