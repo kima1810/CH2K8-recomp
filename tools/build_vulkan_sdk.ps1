@@ -35,7 +35,7 @@ Invoke-BuildCommand 'sdk-configure' $cmake @('-S',$source,'-B',$build,'-G','Ninj
 Invoke-BuildCommand 'sdk-build' $cmake @('--build',$build,'--parallel',"$Jobs") 'Inspect the final compiler/linker error. For insufficient memory, rerun with -Jobs 1. The SDK build resumes completed compilation.'
 Invoke-BuildCommand 'sdk-install' $cmake @('--install',$build,'--config','Release')
 if($SdkOnly){return}
-Push-Location (Join-Path $repoRoot 'port')
+Push-Location -LiteralPath (Join-Path $repoRoot 'port')
 try{
     Invoke-BuildCommand 'game-configure' $cmake @('--preset','win-amd64-vulkan',"-Drexglue_DIR=$install/lib/cmake/rexglue","-DPython3_EXECUTABLE=$($PythonExecutable.Replace('\','/'))")
     Invoke-BuildCommand 'game-build' $cmake @('--build','--preset','win-amd64-vulkan','--parallel',"$Jobs")

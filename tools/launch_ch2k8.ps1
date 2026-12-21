@@ -34,7 +34,7 @@ Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility')
 . (Join-Path $PSScriptRoot 'chmod_ui.ps1')
 . (Join-Path $PSScriptRoot 'runtime_update.ps1')
 $runtimeRoot = Split-Path -Parent $PSScriptRoot
-$repoRoot = if($InstallationRoot){[IO.Path]::GetFullPath($InstallationRoot).TrimEnd('\')}else{$runtimeRoot}
+$repoRoot = if($InstallationRoot){$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallationRoot)}else{$runtimeRoot}
 $settingsPath = Join-Path $repoRoot 'port/userdata/launcher.json'
 $modsRoot = Join-Path $repoRoot 'mods'
 $modsSettings = Join-Path $repoRoot 'port/userdata/mods.json'
@@ -97,9 +97,21 @@ function Invoke-Ch2k8SourceBuild {
     if (-not (Test-Path -LiteralPath $scriptPath)) { throw 'Source compilation needs the full source checkout. Download it from the beta release page; the runnable ZIP already contains the compiled game.' }
     $job=Join-Path $repoRoot ('port/userdata/builds/'+[guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $job -Force
+    # Resolve caller-relative inputs before starting the worker on the checkout drive.
+    $InputSource=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InputSource)
     $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$scriptPath,'-Source',$InputSource,'-LogFile',(Join-Path $job 'build.log'))
-    if ($PythonExecutable) { $arguments+=@('-PythonExecutable',$PythonExecutable) }
+    if ($InstallDirectory) {
+        $destination=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDirectory)
+        $arguments+=@('-InstallDirectory',$destination)
+    }
+    if ($PythonExecutable) {
+        if (Test-Path -LiteralPath $PythonExecutable -PathType Leaf) {
+            $PythonExecutable=(Resolve-Path -LiteralPath $PythonExecutable).ProviderPath
+        }
+        $arguments+=@('-PythonExecutable',$PythonExecutable)
+    }
     $info=New-Object Diagnostics.ProcessStartInfo
+    $info.WorkingDirectory=$repoRoot
     $info.FileName=Join-Path $PSHOME 'powershell.exe'
     $info.Arguments=($arguments|ForEach-Object{ConvertTo-NativeArgument $_}) -join ' '
     $info.UseShellExecute=$false;$info.CreateNoWindow=$true
@@ -441,7 +453,7 @@ function Start-Ch2k8Unlocked {
 
 if ($BuildSource) {
     if ($ValidateOnly) {
-        & (Join-Path $repoRoot 'tools/build_ch2k8.ps1') -Source $BuildSource -PythonExecutable $PythonExecutable -ValidateOnly
+        & (Join-Path $repoRoot 'tools/build_ch2k8.ps1') -Source $BuildSource -PythonExecutable $PythonExecutable -InstallDirectory $InstallDirectory -ValidateOnly
         return
     }
     $result=Invoke-Ch2k8SourceBuild $BuildSource
