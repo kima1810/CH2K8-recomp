@@ -7,6 +7,8 @@ and settings. The current starting point is the Windows x64 ABI 2
 provider evolves. Keep the vanilla executable and asset installation read-only.
 See the [modding policy](MODDING_POLICY.md).
 
+See [functions and hooks](symbols/README.md) for public contracts and private provider addresses.
+
 ## 1. Choose the hook
 
 | Feature needs | Implementation |

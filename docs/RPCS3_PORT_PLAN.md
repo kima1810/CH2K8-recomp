@@ -1,4 +1,6 @@
-# RPCS3 mod port
+# Historical RPCS3 comparison and Xbox experiments
+
+Use [modding](MODDING.md) for supported features. Treat portal work below as experimental. Startup evidence does not establish season progression or save compatibility.
 
 The Xbox recomp loads one project-maintained CHMOD ABI 2 DLL through its
 existing native extension loader. The DLL requires native-code opt-in and

@@ -1,6 +1,6 @@
 # Build College Hoops 2K8 from your ISO
 
-Use the current **ZMO-beta1 branch**, not an old source ZIP. Source archives contain no compiled game: **Import ISO** prepares assets, while **Build from XEX / ISO** generates and compiles the game. For playing without developer tools, download the runnable Windows ZIP from [release Assets](https://github.com/kima1810/CH2K8-decomp/releases/tag/ZMO-beta1-20261106).
+Build from **main**. ZMO-beta1 identifies the original release and remains a compatibility identifier in manifests. Source archives contain no compiled game: **Import ISO** prepares assets, while **Build from XEX / ISO** generates and compiles the game. For playing without developer tools, download the runnable Windows ZIP from [release Assets](https://github.com/kima1810/CH2K8-recomp/releases/tag/ZMO-beta1-20261106).
 
 ## Windows development setup
 
@@ -61,3 +61,23 @@ The verified executable is the original USA Xbox 360 revision, SHA-256 `71e8983d
 GitHub contains the source, manifest/configuration, SDK patch scripts, native asset tools, launcher, build scripts, tests and notices. The SDK is fetched from the recorded pinned revision and submodule commits; an initial SDK build requires internet access. Retail disc contents and generated proprietary game code are intentionally absent. The separate runnable release contains the host executable, native helper, required runtime DLLs and controller mappings.
 
 The supported runtime target remains Windows x64 with SSE4.1 and compatible graphics drivers. Other executable revisions, macOS/Linux/ARM/Wine and all GPU models are not certified by these checks. Use the beta hardware/gameplay test matrix to expand coverage.
+
+## Build the distributable (maintainers)
+
+Build the current patched dual-backend runtime using `port/README.md`, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/prepare_beta_deps.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package_beta.ps1
+```
+
+The script creates a new timestamped portable ZIP under `out/beta`, containing the executable, required runtime DLLs, launcher, asset preparation tools, version metadata, third-party notices and a SHA-256 inventory. Dependency preparation pins the SDL controller database and license by SHA-256 and copies redistributable x64 CRT DLLs from Visual Studio; pass `-CrtDirectory` if it is installed elsewhere. Packaging fails if these dependencies are missing. It includes no disc data, generated source, saves or developer environment. The source branch does not contain compiled binaries; distribute the ZIP separately after beta acceptance testing. Building from source still requires the SDK and game data described in `port/README.md`.
+
+The native tool is built with `cmake --build port/out/build/win-amd64-vulkan --target ch2k8_tools`. Python remains part of the source code-generation/research toolchain and automated developer tests; it is not needed by the distributed launcher.
+
+To build only the launcher asset executable without the game SDK, game data or Python:
+
+```powershell
+cmake -S tools/native_assets -B out/native-tools -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out/native-tools --parallel 3
+```

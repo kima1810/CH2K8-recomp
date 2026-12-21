@@ -1,6 +1,6 @@
 # CH2K8 gameplay mods DLL
 
-The [Xbox function inventory](XBOX_FUNCTIONS.md) lists the guest hooks and calls and records compatibility and checksums for a prior build of `ch2k8-gameplay-mods.dll`.
+The [Xbox function inventory](../../docs/symbols/README.md#provider-bindings) lists the guest hooks and calls. Build `ch2k8-gameplay-mods.dll` locally. Leave `experimental_portal` disabled on existing saves.
 
 The ESPN and USA Sports scorebugs use two pieces. The CHMOD ABI 2 DLL applies in-memory hooks to the tested ZMO-beta1 runtime, and the generated asset overlay supplies the two converted scenes. The game executable and original asset root stay untouched.
 
