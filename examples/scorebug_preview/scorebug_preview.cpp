@@ -244,7 +244,7 @@ ChmodStatus CHMOD_CALL initialize(const ChmodHostV2* host) {
         if (!presentation && !match_rules && !transfer_rules && !recruiting_rules)
             return CHMOD_E_CAPABILITY;
         if (presentation) load_presentation_settings(runtime->user_data_root());
-        targets.reserve(14);
+        targets.reserve(20);
         if (MH_Initialize() != MH_OK) return CHMOD_E_CONFLICT;
         owns_patch_engine = true;
         auto& dispatcher = *runtime->function_dispatcher();

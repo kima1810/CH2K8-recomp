@@ -59,19 +59,19 @@ $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant
 $package = "org.ch2k8.scorebug-$hash"
 $destination = Join-Path $modRoot $package
 $null = New-Item -ItemType Directory -Path $destination -Force
-$installedDll = Join-Path $destination 'scorebug-preview.dll'
+$installedDll = Join-Path $destination 'ch2k8-gameplay-mods.dll'
 if (-not (Test-Path -LiteralPath $installedDll)) {
     Copy-Item -LiteralPath $dll -Destination $installedDll
 }
 if ((Get-FileHash -LiteralPath $installedDll).Hash.ToLowerInvariant() -ne $hash) {
-    throw 'The staged scorebug DLL hash differs.'
+    throw 'The staged gameplay mods DLL hash differs.'
 }
 
 $plan.extensions = @($plan.extensions | Where-Object { $_.id -ne 'org.ch2k8.scorebug' }) + @(
     [pscustomobject]@{
         id = 'org.ch2k8.scorebug'
         version = '0.1.0'
-        file = "$package/scorebug-preview.dll"
+        file = "$package/ch2k8-gameplay-mods.dll"
         sha256 = $hash
         abi = 2
         capabilities = @('lifecycle.runtime.ready')
