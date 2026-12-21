@@ -29,7 +29,10 @@ foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $BuildDirectory 
 foreach ($name in @('verify_beta.ps1', 'launch_ch2k8.ps1', 'start_launcher.ps1', 'beta_diagnostics.ps1', 'chmod.ps1', 'chmod_stage.cs', 'chmod_ui.ps1', 'runtime_update.ps1', 'update_runtime.ps1', 'pe_imports.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $stage 'tools')
 }
-foreach($relative in @('formats/chmod.schema.json','formats/chmod-1.1.md','formats/chmod-1.2.md','formats/chmod-1.3.md','formats/hook_registry.json','findings/2026-11-08-chmod-backend.md','findings/2026-11-08-chmod-api12.md','findings/2026-11-08-extension-framework.md','CHMOD_ACCEPTANCE.md','CHMOD_STATUS.md','RUNTIME_UPDATES.md')){
+# Preserve the updater's registry path in portable releases.
+$null = New-Item -ItemType Directory -Path (Join-Path $stage 'docs/formats') -Force
+Copy-Item -LiteralPath (Join-Path $repo 'sdk/hooks.json') -Destination (Join-Path $stage 'docs/formats/hook_registry.json')
+foreach($relative in @('formats/chmod.schema.json','formats/chmod-1.1.md','formats/chmod-1.2.md','formats/chmod-1.3.md','findings/2026-11-08-chmod-backend.md','findings/2026-11-08-chmod-api12.md','findings/2026-11-08-extension-framework.md','CHMOD_ACCEPTANCE.md','CHMOD_STATUS.md','RUNTIME_UPDATES.md')){
     $destination=Join-Path $stage ('docs/'+$relative)
     $null=New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force
     Copy-Item -LiteralPath (Join-Path $repo ('docs/'+$relative)) -Destination $destination

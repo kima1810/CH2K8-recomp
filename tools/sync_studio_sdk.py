@@ -12,6 +12,5 @@ for file in source.rglob('*'):
         rel=file.relative_to(source)
         if file.suffix not in {'.h','.hpp','.cpp','.json','.md','.py','.txt'}:raise ValueError('Unexpected SDK binary: '+str(rel))
         target=repo/'sdk'/rel;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(file,target)
-shutil.copyfile(source/'hooks.json',repo/'docs/formats/hook_registry.json')
 files={p.relative_to(source).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(source.rglob('*')) if p.is_file()}
 (repo/'docs/formats/sdk-snapshot.json').write_text(json.dumps(dict(source='https://github.com/ZMO34/CHoops-Extractor-Reborn-Recomp/tree/feat/chmod-extension-sdk/sdk',files=files),indent=2)+'\n')

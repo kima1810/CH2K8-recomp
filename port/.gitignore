@@ -1,10 +1,9 @@
-# Everything made from the game's code or data: never committed (Hard Rule 2).
+# Everything made from the game's code or data: never committed.
 /generated/
 /userdata/
 
 # SDK, build output and logs.
 /sdk/
 /sdk-vulkan/
-/out/
 /logs/
 *.log
