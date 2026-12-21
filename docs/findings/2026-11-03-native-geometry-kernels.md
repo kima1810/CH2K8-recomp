@@ -98,7 +98,7 @@ source-derived harnesses remain local in ignored output directories.
 
 Four visible 200-second runs use the same executable and unchanged runtime DLLs,
 1280x720 native D3D12 targets, synchronous shader creation, and profiling disabled.
-Only `ch2k8_geometry_batch` changes. Seconds 120–180 give:
+Only `ch2k8_geometry_batch` changes. Seconds 120â€“180 give:
 
 | Run | Median interval | Submissions in 60 s | Mean submissions/s | p95 interval |
 |---|---:|---:|---:|---:|
@@ -118,8 +118,8 @@ benchmarks provide the stronger attribution of CPU savings.
 
 Native readbacks show coherent live Kentucky/Hawaii and Florida State/Coppin
 State play, including the ball, players, court detail, crowd, lighting, shadows
-and overlays. Process CPU use is approximately 1.9–2.1 cores in the baseline
-windows and 2.8–2.9 in optimized windows while producing more frames; this is a
+and overlays. Process CPU use is approximately 1.9â€“2.1 cores in the baseline
+windows and 2.8â€“2.9 in optimized windows while producing more frames; this is a
 throughput improvement, not a claim of lower total process CPU use.
 
 All four runs and the packaged executable share SHA-256

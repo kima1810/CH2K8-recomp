@@ -14,10 +14,11 @@ if(-not $ToolchainReady){$toolchain=Initialize-BuildToolchain;Test-BuildCompiler
 $source=Join-Path $repoRoot 'work/third_party/rexglue-vulkan'
 $build=Join-Path $repoRoot 'port/out/build/sdk-vulkan'
 $install=Join-Path $repoRoot 'port/sdk-vulkan'
+$sdkTag='v0.10.1'
 $pin='bd833a2ab69d305f99ddf57418fc38ffec8af93d'
 $git=(Get-Command git.exe).Source;$cmake=(Get-Command cmake.exe).Source
 if(-not (Test-Path -LiteralPath $source)){
-    Invoke-BuildCommand 'sdk-clone' $git @('-c','core.longpaths=true','clone','--depth','50','--branch','nightly-20261002-bd833a2a','https://github.com/rexglue/rexglue-sdk.git',$source) 'Check internet/proxy access to GitHub and retry. If a clone was interrupted before .git was created, rename that incomplete SDK source folder and rerun; no folder is deleted automatically.'
+    Invoke-BuildCommand 'sdk-clone' $git @('-c','core.longpaths=true','clone','--depth','50','--branch',$sdkTag,'https://github.com/rexglue/rexglue-sdk.git',$source) 'Check internet/proxy access to GitHub and retry. If a clone was interrupted before .git was created, rename that incomplete SDK source folder and rerun; no folder is deleted automatically.'
 }
 Write-BuildStatus 'sdk-revision' -Message 'Checking pinned SDK source'
 $revision=& $git -C $source rev-parse HEAD
@@ -25,7 +26,7 @@ if($LASTEXITCODE -ne 0 -or $revision -ne $pin){throw "Expected SDK $pin; found $
 Invoke-BuildCommand 'sdk-submodules' $git @('-c','core.longpaths=true','-C',$source,'submodule','update','--init','--recursive','--depth','1','--jobs',"$Jobs") 'Check internet/proxy access to GitHub. Rerun the build to resume missing submodules; completed downloads are retained.'
 $description=$null
 try{$description=& $git -C $source describe --tags --long --match 'v[0-9]*.[0-9]*' --exclude '*-*' 2>$null}catch{}
-if(-not $description){Invoke-BuildCommand 'sdk-version-history' $git @('-C',$source,'fetch','--deepen=50','origin','tag','nightly-20261002-bd833a2a')}
+if(-not $description){Invoke-BuildCommand 'sdk-version-history' $git @('-C',$source,'fetch','--deepen=50','origin','tag',$sdkTag)}
 Invoke-BuildCommand 'sdk-patches' $PythonExecutable @('-u',"$PSScriptRoot/prepare_vulkan_sdk.py",$source) 'Use the pinned SDK revision and current tracked patch scripts together. An unrecognized SDK patch target needs a bug report with this log; do not bypass the patch check.'
 $clang=(Get-Command clang++.exe).Source
 $clangC=Join-Path (Split-Path -Parent $clang) 'clang.exe'
