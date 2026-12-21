@@ -18,7 +18,7 @@ function Find-BuildPython {
                 if ($exe) { $candidates.Add(@($exe, @())) }
             }
         }
-        foreach ($pattern in @("$env:LOCALAPPDATA/Programs/Python/Python*/python.exe",'C:/Python3*/python.exe')) {
+        foreach ($pattern in @("$env:LOCALAPPDATA/Programs/Python/Python*/python.exe","$env:SystemDrive/Python3*/python.exe")) {
             foreach ($file in @(Get-Item -Path $pattern -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)) { $candidates.Add(@($file.FullName, @())) }
         }
     }
@@ -98,8 +98,8 @@ function Initialize-BuildToolchain {
     if (-not $env:VCToolsInstallDir -or -not $env:WindowsSdkDir -or -not (Test-Path -LiteralPath (Join-Path $env:VCToolsInstallDir 'include/vector'))) {
         throw 'Microsoft C++ headers and Windows SDK are missing. Install Visual Studio 2022/2026 Build Tools: Desktop development with C++, MSVC x64/x86 tools and Windows 10/11 SDK. Then rerun this command; no developer terminal is needed.'
     }
-    $cmakeCandidates=@('C:/Program Files/CMake/bin/cmake.exe')
-    $clangCandidates=@('C:/Program Files/LLVM/bin/clang++.exe')
+    $cmakeCandidates=@("$env:ProgramFiles/CMake/bin/cmake.exe")
+    $clangCandidates=@("$env:ProgramFiles/LLVM/bin/clang++.exe")
     $ninjaCandidates=@("$env:LOCALAPPDATA/Microsoft/WinGet/Packages/Ninja-build.Ninja_*/ninja.exe")
     if ($installation) {
         $cmakeCandidates+=Join-Path $installation 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
@@ -109,7 +109,7 @@ function Initialize-BuildToolchain {
     $cmake=Find-BuildCommand 'cmake.exe' $cmakeCandidates
     $clang=Find-BuildCommand 'clang++.exe' $clangCandidates
     $ninja=Find-BuildCommand 'ninja.exe' $ninjaCandidates
-    $git=Find-BuildCommand 'git.exe' @('C:/Program Files/Git/cmd/git.exe')
+    $git=Find-BuildCommand 'git.exe' @("$env:ProgramFiles/Git/cmd/git.exe")
     $cmakeVersion=(& $cmake --version | Select-Object -First 1)
     $clangVersion=(& $clang --version | Select-Object -First 1)
     if ($cmakeVersion -notmatch '(\d+\.\d+\.\d+)' -or [version]$matches[1] -lt [version]'3.25.0') { throw "CMake 3.25+ is required; detected: $cmakeVersion" }

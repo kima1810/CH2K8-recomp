@@ -77,3 +77,45 @@ def test_release_policy_preserves_geometry_numeric_and_memory_contracts(tmp_path
     result=subprocess.run([str(executable)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     assert marker in result.stdout
+
+
+def test_game_configures_with_separate_source_and_output(tmp_path):
+    """Exercise the actual project and stamp dependencies without retail input."""
+    cmake = shutil.which('cmake')
+    if not cmake or not shutil.which('ninja') or not shutil.which('clang++'):
+        pytest.skip('Requires CMake, Ninja and Clang')
+    source = tmp_path / 'game checkout' / 'port'
+    build = tmp_path / 'build output'
+    generated = source / 'generated'
+    generated.mkdir(parents=True)
+    shutil.copy(ROOT / 'port/CMakeLists.txt', source)
+    shutil.copytree(ROOT / 'port/cmake', source / 'cmake')
+    # Supply just the generated SDK contract and empty translation units.
+    for folder, pattern in [('port/src', '*.cpp'), ('tools', '*.cpp'),
+                            ('port/third_party/miniz', 'miniz.c')]:
+        dest = source.parent / folder
+        dest.mkdir(parents=True, exist_ok=True)
+        for path in (ROOT / folder).glob(pattern):
+            (dest / path.name).touch()
+    (generated / 'rexglue.cmake').write_text('''
+add_executable(rex::rexglue IMPORTED)
+set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION "${CMAKE_COMMAND}")
+add_library(rex::runtime INTERFACE IMPORTED)
+add_library(rex::gpu-xenos SHARED IMPORTED)
+set_target_properties(rex::gpu-xenos PROPERTIES IMPORTED_LOCATION "${CMAKE_COMMAND}")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
+    COMMAND $<TARGET_FILE:rex::rexglue> codegen ${CMAKE_CURRENT_SOURCE_DIR}/ch2k8_manifest.toml
+    VERBATIM)
+add_custom_target(ch2k8_codegen DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp")
+function(rexglue_setup_target target)
+    add_library(ch2k8_recomp OBJECT src/main.cpp)
+endfunction()
+''')
+    result = subprocess.run([cmake, '-S', source, '-B', build, '-G', 'Ninja',
+                             '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    rules = (build / 'build.ninja').read_text()
+    for script in ('run_codegen', 'gpu_wait_codegen', 'parallel_animation_codegen',
+                   'geometry_jobs_codegen', 'bulk_fill_codegen'):
+        assert script + '.py' in rules

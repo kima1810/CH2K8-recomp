@@ -136,3 +136,35 @@ Select-BuildVisualStudio (Get-Content -LiteralPath $Instances -Raw|ConvertFrom-J
     result=subprocess.run([SHELL,'-NoProfile','-ExecutionPolicy','Bypass','-File',str(wrapper),'-Support',str(ROOT/'tools/build_support.ps1'),'-Instances',str(instances)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     assert Path(result.stdout.strip())==new
+
+
+def test_launcher_build_across_drive_letters(tmp_path):
+    """Use a temporary drive for the checkout, keeping inputs on the caller's drive."""
+    checkout = tmp_path / 'source tree'
+    tools = checkout / 'tools'
+    tools.mkdir(parents=True)
+    (tmp_path / 'game image.iso').touch()
+    (tools / 'build_ch2k8.ps1').write_text(r'''
+param($Source, $LogFile, $InstallDirectory)
+@{source=$Source; destination=$InstallDirectory; cwd=$PWD.Path} |
+    ConvertTo-Json | Set-Content -LiteralPath 'port/userdata/build-result.json' -Encoding UTF8
+''')
+    for letter in 'ZYXWVUTSRQPONMLKJIHGFED':
+        drive = letter + ':'
+        if subprocess.run(['subst', drive, str(tmp_path)], capture_output=True).returncode == 0:
+            break
+    else:
+        pytest.skip('No temporary Windows drive mapping available')
+    try:
+        root = Path(drive + '/source tree')
+        run = subprocess.run([SHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                              ROOT / 'tools/launch_ch2k8.ps1', '-InstallationRoot', root,
+                              '-BuildSource', 'game image.iso', '-InstallDirectory', 'new assets'],
+                             cwd=tmp_path, capture_output=True, text=True, timeout=60)
+        assert run.returncode == 0, run.stderr
+        report = json.loads(run.stdout)
+        assert Path(report['cwd']) == root
+        assert Path(report['source']) == tmp_path / 'game image.iso'
+        assert Path(report['destination']) == tmp_path / 'new assets'
+    finally:
+        subprocess.run(['subst', drive, '/D'], check=True)

@@ -10,7 +10,7 @@ Use Windows 10/11 x64 on Intel/AMD. Install:
 - LLVM **Clang 20 or later**, CMake **3.25 or later**, Ninja and Git. CMake/Ninja/LLVM bundled with Visual Studio are detected when available; the LLVM version must still meet the minimum.
 - Python **3.11 or later**. A real interpreter is detected via installed locations, registry and `py`; Microsoft Store aliases are skipped.
 
-Keep source in a short local writable path, for example `C:/dev/CH2K8`. SDK downloads and compilation need several GB; decoded ISO assets can take substantially more than the disc image. Cloud-synced folders, network drives and Wine are not validated build environments. Do not build two processes in the same checkout. No administrator/developer terminal is required after the prerequisites are installed: the script imports the newest complete x64 Microsoft compiler environment automatically. A small Windows C++ program is compiled, linked and run during preflight, catching mixed STL/library and missing redistributable problems before the SDK build.
+Keep source in a short local writable path such as `D:/dev/CH2K8`. The checkout, ISO, build output and installed assets can use separate local drives. SDK downloads and compilation need several GB; decoded ISO assets can take substantially more than the disc image. Cloud-synced folders, network drives and Wine are not validated build environments. Do not build two processes in the same checkout. No administrator/developer terminal is required after the prerequisites are installed: the script imports the newest complete x64 Microsoft compiler environment automatically. A small Windows C++ program is compiled, linked and run during preflight, catching mixed STL/library and missing redistributable problems before the SDK build.
 
 ## One build command
 
@@ -32,8 +32,8 @@ The launcher also has **Build from XEX / ISO**. The script builds the native imp
 - `-Jobs 1` reduces memory pressure on smaller PCs. Without an explicit setting, PCs with under 12 GB RAM use one compiler job; others default to two.
 - `-PythonExecutable "C:/path/to/python.exe"` selects a particular interpreter.
 - `-SdkDirectory "C:/path/to/installed-sdk"` reuses a complete patched SDK.
-- `-BuildDirectory "C:/dev/builds/CH2K8-new"` starts a separate game CMake cache when moving source or changing compilers.
-- `-InstallDirectory` chooses a new ISO asset destination, including a different drive. Its parent folder must exist. Existing compatible installations are prepared and validated again.
+- `-BuildDirectory "E:/builds/CH2K8-new"` starts a separate game CMake cache when moving source or changing compilers.
+- `-InstallDirectory` chooses a new ISO asset destination, including a different drive. Its parent folder must exist. Existing compatible installations are prepared and validated again. The classic launcher also forwards this option with `-BuildSource`.
 - `-LogFile "C:/dev/logs/ch2k8/build.log"` chooses the build report folder.
 
 An extracted disc folder or original `default.xex` may be passed instead of an ISO. A bare XEX supplies code, not the assets needed for play.

@@ -53,7 +53,7 @@ try {
     $lockPath=Join-Path $repo 'port/userdata/source-build.lock'
     $null=New-Item -ItemType Directory -Path (Split-Path -Parent $lockPath) -Force
     try{$buildLock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}catch{throw 'Another source build is using this checkout. Wait for it to finish, or use a separate checkout. An abandoned lock file is harmless; only a live process holds the lock.'}
-    if($repo.Length -gt 130){Write-BuildMessage 'Warning: source paths are very long. If a third-party compiler fails on a path, move the source checkout to a short local path such as C:/dev/CH2K8; native asset paths support extended lengths.'}
+    if($repo.Length -gt 130){Write-BuildMessage 'Warning: source paths are very long. If a third-party compiler fails on a path, move the source checkout to a short local path such as D:/dev/CH2K8; native asset paths support extended lengths.'}
     $native=Join-Path $repo 'out/native-tools/ch2k8_tools.exe'
     Invoke-BuildCommand 'native-configure' $cmake @('-S',"$repo/tools/native_assets",'-B',"$repo/out/native-tools",'-G','Ninja',"-DCMAKE_CXX_COMPILER=$clang",'-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_MAKE_PROGRAM=$ninja")
     Invoke-BuildCommand 'native-build' $cmake @('--build',"$repo/out/native-tools",'--parallel',"$Jobs")
@@ -69,7 +69,7 @@ try {
         if($SdkDirectory -ne (Join-Path $repo 'port/sdk-vulkan')){throw "Selected SDK is incomplete ($($missing -join ', ')). Choose a fully installed patched SDK, or omit -SdkDirectory to build it automatically."}
         & (Join-Path $PSScriptRoot 'build_vulkan_sdk.ps1') -Jobs $Jobs -PythonExecutable $python -SdkOnly -ToolchainReady
     }
-    Push-Location (Join-Path $repo 'port')
+    Push-Location -LiteralPath (Join-Path $repo 'port')
     try{
         Invoke-BuildCommand 'code-generation' $python @('-u',"$repo/tools/run_codegen.py","$SdkDirectory/bin/rexglue.exe","$repo/port/ch2k8_manifest.toml","$repo/port/generated/default") 'Check the codegen error below. Do not substitute another title/revision. Confirm the supported XEX and the pinned patched SDK; rerun after correcting the cause.'
         Invoke-BuildCommand 'game-configure' $cmake @('-S',"$repo/port",'-B',$BuildDirectory,'-G','Ninja',"-DCMAKE_CXX_COMPILER=$clang","-DCMAKE_MAKE_PROGRAM=$ninja",'-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_PREFIX_PATH=$SdkDirectory","-Drexglue_DIR=$SdkDirectory/lib/cmake/rexglue",'-DCH2K8_REQUIRE_VULKAN=ON',"-DPython3_EXECUTABLE=$pythonCMake") 'Read the CMake error below. For a cache from another checkout/toolchain, pass a new -BuildDirectory; existing build outputs are never deleted automatically.'
