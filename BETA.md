@@ -21,7 +21,9 @@ Add `-Launch` to start the game after a successful import. You can also use `ch2
 
 Settings and saves stay in `port/userdata` beside the launcher. **Saves / settings** opens that folder; back it up before updating. Extract updates to a new folder, then copy your userdata into the same location. Keep game data separately and select it again. Remove the beta folder to uninstall after backing up saves; your separately stored game data remains available.
 
-First startup can take longer while shaders compile. If launch fails, use **Check setup** and confirm the complete ZIP was extracted. **Open logs** opens the selected runtime's logs folder. Click **Export bug report** to create a ZIP with version and runtime hashes, hardware/driver information, selected options, preflight results and recent log tails. Common paths are redacted, but review the ZIP before sharing and add reproduction steps. See **BETA_TESTING.md** for the cross-PC test matrix. No report is uploaded automatically. Exit the game before changing runtime files.
+CH2K8 prepares previously seen shaders and graphics pipelines at startup. The cache is stored under `%LOCALAPPDATA%\CH2K8\Cache\Pipelines` and is shared by compatible copies and updates. A new arena or effect can still pause briefly while its pipeline compiles. Direct3D 12 Automatic uses native render targets and bounded draw extents, and retains draws that need a new pipeline.
+
+If launch fails, use **Check setup** and confirm the complete ZIP was extracted. **Open logs** opens the selected runtime's logs folder. Click **Export bug report** to create a ZIP with version and runtime hashes, hardware/driver information, selected options, preflight results and recent log tails. Common paths are redacted, but review the ZIP before sharing and add reproduction steps. See **BETA_TESTING.md** for the cross-PC test matrix. No report is uploaded automatically. Exit the game before changing runtime files.
 
 ## Beta scope
 
