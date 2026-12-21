@@ -10,7 +10,11 @@ function Assert-ModText($Value, [string]$Pattern) {
     if ($Value -isnot [string] -or $Value.Length -gt 512 -or $Value -cnotmatch $Pattern) { throw "Invalid mod value: $Value" }
 }
 function Get-ChmodSdkInventory {
-    $path=Join-Path (Split-Path -Parent $PSScriptRoot) 'docs/formats/hook_registry.json'
+    $root = Split-Path -Parent $PSScriptRoot
+    $path = Join-Path $root 'sdk/hooks.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $path = Join-Path $root 'docs/formats/hook_registry.json'
+    }
     return Read-ModJson $path
 }
 function Get-ModPath([string]$Root, [string]$Relative, [switch]$SavePath) {

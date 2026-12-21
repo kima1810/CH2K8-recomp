@@ -20,7 +20,12 @@ if(compiled_scorebug)
 endif()
 foreach(match_rule_target IN ITEMS
         sub_84A06F98 sub_84B84208 sub_848AAC20 sub_84D54950 sub_84CF4750 sub_84D0BFD0
-        sub_84D02E40 sub_84D004E8 sub_84BE1870 sub_84BE8048)
+        sub_84D02E40 sub_84D004E8 sub_84BE1870 sub_84BE8048
+        sub_84BCBF40 sub_84BCBFF0 sub_84BCC168
+        sub_84BF1E90 sub_84BF07C0 sub_84BE7BC8 sub_84BE7C98 sub_84BE1C18 sub_847E3418
+        sub_84BD5EF0 sub_84743D98 sub_84743D00 sub_84C8AE90 sub_84C8B8E8
+        sub_84BE8108 sub_84BD6F68 sub_84BF0580 sub_84BEFB00
+        sub_84CFC970 sub_84CF6950 sub_84CF4758)
     file(STRINGS "${SCOREBUG_LINK_MAP}" match_rule_symbol
         REGEX "^ +[0-9A-Fa-f]+:[0-9A-Fa-f]+ +${match_rule_target} +")
     if(NOT match_rule_symbol)
@@ -35,11 +40,12 @@ FetchContent_Declare(minhook
     GIT_TAG c3fcafdc10146beb5919319d0683e44e3c30d537)
 FetchContent_MakeAvailable(minhook)
 add_library(scorebug_preview SHARED scorebug_preview.cpp scorebug_elements.cpp
-    match_rules.cpp legacy_transfers.cpp legacy_recruiting.cpp)
+    match_rules.cpp legacy_transfers.cpp legacy_recruiting.cpp
+    portal_save.cpp portal_store.cpp portal_prospect.cpp portal_signing.cpp)
 target_include_directories(scorebug_preview PRIVATE ../../sdk/include ../../port/third_party
     "${SCOREBUG_GENERATED_DIR}")
 target_compile_features(scorebug_preview PRIVATE cxx_std_23)
 target_compile_definitions(scorebug_preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
     SCOREBUG_EXECUTABLE_SHA256="${SCOREBUG_EXECUTABLE_SHA256}")
 target_link_libraries(scorebug_preview PRIVATE rex::runtime minhook bcrypt)
-set_target_properties(scorebug_preview PROPERTIES OUTPUT_NAME "scorebug-preview")
+set_target_properties(scorebug_preview PROPERTIES OUTPUT_NAME "ch2k8-gameplay-mods")

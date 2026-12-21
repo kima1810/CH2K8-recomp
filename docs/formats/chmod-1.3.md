@@ -44,7 +44,7 @@ remain unchanged; no DLL executes during installation/metadata inspection.
 Capabilities: `hook.player.weight.read`, `hook.player.weight.write`,
 `lifecycle.runtime.ready`, `lifecycle.runtime.stopping`, `data.player.weight.read`,
 `data.player.weight.pending_write`. Available hooks, signatures and evidence are
-in [hook_registry.json](hook_registry.json). Unresearched domains are explicitly
+in [SDK hook registry](../../sdk/hooks.json). Unresearched domains are explicitly
 unavailable. Replacement claims list semantic hook names (`player.weight.read` or
 `player.weight.write`) and require their hook capability. Two exclusive claims
 conflict before launch. Observers/transformers compose. ABI 1 weight-read remains

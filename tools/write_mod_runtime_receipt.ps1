@@ -13,9 +13,7 @@ foreach($hook in $inventory.package_hooks){if($hook.guest_address){
 }}
 $revision=(& git -C $repo rev-parse HEAD | Out-String).Trim()
 if($LASTEXITCODE -ne 0){throw 'Cannot identify source revision'}
-$receipt=[ordered]@{mod_api='1.2.0';xex_sha256='71e8983d1cc009e485696aad19b5fa4b4661761870e2c8972717b932c1e4be36';exe_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant();hooks=@('player.weight.read');source_revision=$revision;sdk_revision='bd833a2ab69d305f99ddf57418fc38ffec8af93d';build_note='Compiled from working tree with local project/SDK patches. Link-map evidence only; gameplay acceptance pending.'}
-$receipt.mod_api=$inventory.mod_api
-$receipt.hooks=@($inventory.package_hooks|ForEach-Object{$_.id})
+$receipt=[ordered]@{mod_api=$inventory.mod_api;xex_sha256='71e8983d1cc009e485696aad19b5fa4b4661761870e2c8972717b932c1e4be36';exe_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant();hooks=@($inventory.package_hooks|ForEach-Object{$_.id});source_revision=$revision;sdk_revision='bd833a2ab69d305f99ddf57418fc38ffec8af93d';build_note='Compiled from working tree with local project/SDK patches. Link-map evidence only; gameplay acceptance pending.'}
 $receipt.extension_abis=@($inventory.extension_abis)
 $receipt.capabilities=@($inventory.capabilities)+@('runtime.sparse_assets')
 $receipt.runtime_files=[ordered]@{}

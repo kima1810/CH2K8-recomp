@@ -28,9 +28,9 @@ Legacy integration candidates, in order of available evidence:
   single-precision result in f1. A typed read-only snapshot can expose the
   four values and original result without exposing a writable team pointer.
   Establish caller contexts and team lifetime before publishing it.
-- **Injuries and fatigue.** The generated map already includes getters
+- **Injuries and fatigue.** The later [controlled save comparison](2026-11-18-legacy-settings-persistence.md) confirms Legacy persists Injuries at header offset `0x1B`. Fatigue remains a separate question. The generated map already includes getters
   `84818388` and `84818398`. The findings identify their globals, while
-  mode ownership, settings writers and persistence still need tracing before
+  settings writers still need tracing before
   offering mutations or an additional option row.
 - **Legacy screens.** List bindings and node bindings provide routes for
   read-only data providers. Verify each callback ABI and lifetime on one

@@ -108,6 +108,9 @@ def test_general_passes_can_be_enabled_and_removed_without_a_stale_sdk_stamp(tmp
         return type("Completed", (), {"returncode": 0})()
 
     monkeypatch.setattr(run_codegen.subprocess, "run", generate)
+    # The synthetic translation unit contains no title-specific benchmark or job sites.
+    for step in ("prepare_boot_demo", "prepare_parallel_animation", "prepare_geometry_jobs", "prepare_bulk_fill"):
+        monkeypatch.setattr(run_codegen, step, lambda directory: 0)
     assert run_codegen.run_codegen(Path("rexglue.exe"), manifest, directory, ("word-rotates",)) == 0
     assert "__builtin_rotateleft32(" in source.read_text()
     assert VECTOR_COPY in source.read_text()

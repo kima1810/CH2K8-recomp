@@ -1,4 +1,6 @@
-# CH2K8 PS3 USRDIR split archive (`0A`..`0E`)
+# CH2K8 split archives
+
+For the recomp use the [Xbox disc layout](#xbox-360-variant-confirmed) with parts 0A through 0M. The original PS3 sample below uses five parts.
 
 Tool: [`tools/ch2k8_archive.py`](../../tools/ch2k8_archive.py) · Tests: [`tests/test_ch2k8_archive.py`](../../tests/test_ch2k8_archive.py)
 Prior art: [ZMO34/CHoops-Extractor-Reborn](https://github.com/ZMO34/CHoops-Extractor-Reborn) `choops_py/archive/usrdir_reader.py` (disagrees on the TOC size field; see below).

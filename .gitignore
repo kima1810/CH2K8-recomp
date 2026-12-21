@@ -1,4 +1,4 @@
-# Source material and generated data — never commit (Hard Rule 2)
+# Source material and generated data
 work/
 out/
 .claude/
@@ -23,3 +23,15 @@ __pycache__/
 *.dll
 *.pdb
 *.dmp
+
+# Local references, disc parts and launcher output
+/ref/*
+!/ref/docs/
+/logs/
+/userdata/
+/build/
+.DS_Store
+*.zip
+*.FXG
+*.ROS
+0[ABCDEFGHIJKLM]

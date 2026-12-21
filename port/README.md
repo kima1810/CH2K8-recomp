@@ -1,4 +1,4 @@
-For beta installation and portable packaging, see [BETA.md](../BETA.md). The distributed launcher uses native `ch2k8_tools.exe` for ISO import and loose asset preparation; no Python interpreter is shipped or required. Python below is developer build/research tooling.
+See [installation](../BETA.md) and [portable packaging](../BUILDING.md#build-the-distributable-maintainers). The distributed launcher uses native `ch2k8_tools.exe` for ISO import and loose asset preparation; no Python interpreter is shipped or required. Python below is developer build/research tooling.
 
 # Building the Xbox 360 recompilation
 
@@ -193,50 +193,13 @@ multiple phases; these captures briefly synchronize GPU work and stay off
 unless explicitly requested. RenderDoc's Vulkan layer is currently incompatible
 with this local capture configuration, so built-in readback is the tested path.
 
-## Prerequisites
+## Code generation
 
-- A local USA Xbox 360 disc image. The researched `default.xex` SHA-256 is
-  `71e8983d1cc009e485696aad19b5fa4b4661761870e2c8972717b932c1e4be36`.
-- Python 3.11+ for disc/archive tools; pytest for the archive tests.
-- CMake 3.25+, Ninja, Clang 20+, and Microsoft C++ build tools plus Windows SDK.
-- The Windows x64 [ReXGlue SDK nightly-20261002-bd833a2a](https://github.com/rexglue/rexglue-sdk/releases/tag/nightly-20261002-bd833a2a).
-  Use `rexglue-sdk-0.10.0.24-dev.gbd833a2-win-amd64.zip`, SHA-256
-  `1e19d7ec9be0d9d7e1a0088a34a33b068d4dea520181e81318528ef3b37627e7`.
-  Extract its **inner** `win-amd64` directory's contents into `port/sdk/`, so
-  `port/sdk/bin/rexglue.exe` exists.
-
-The 2026-10-30 investigation uses Clang 23.1.4, CMake 4.4.4, Ninja 1.13.2,
-MSVC tools 14.39.33519, and Windows SDK 10.0.26100.0. This is a tested setup,
-not a claim that every combination above the minimum versions works.
-
-## Extract and generate
-
-From the repository root in PowerShell, substituting your own ISO path:
-
-```powershell
-python tools/xdvdfs.py 'D:\games\College Hoops 2K8 (USA).iso' extract -o work/ch2k8/XBOX/disc
-python tools/ch2k8_archive.py work/ch2k8/XBOX/disc verify
-Set-Location port
-New-Item -ItemType Directory -Force logs | Out-Null
-./sdk/bin/rexglue.exe --log-file logs/codegen.log codegen ch2k8_manifest.toml
-```
-
-Extraction never overwrites existing files. Use an empty destination for a new
-extraction. ReXGlue accepts the retail XEX directly; a separate decrypted copy
-is unnecessary for code generation.
-
-## Configure and compile
-
-Ensure `clang++`, `cmake`, and `ninja` are on PATH. A Visual Studio developer
-PowerShell with the x64 C++ environment is appropriate if the compiler cannot
-find Microsoft libraries.
-
-From `port/`:
-
-```powershell
-cmake --preset win-amd64
-cmake --build --preset win-amd64 --parallel 2
-```
+Start with the [Windows source build](../BUILDING.md). The SDK script fetches
+[ReXGlue v0.10.1](https://github.com/rexglue/rexglue-sdk/tree/bd833a2ab69d305f99ddf57418fc38ffec8af93d)
+and verifies the exact revision before patching. The earlier prebuilt SDK
+workflow used a retired nightly tag. The base win-amd64 preset supplies common
+CMake settings for win-amd64-vulkan. Use the latter for the patched runtime.
 
 The initial build compiles about 150 MB of generated C++. Start with two jobs
 on a 16 GB machine; one initializer alone generates about 8.8 MB of source.
@@ -258,17 +221,9 @@ Genuine changes are retained. This avoids making an unchanged project dirty
 after every codegen invocation; the original generated boilerplate stays intact.
 Windows linking also emits a PDB containing the generated code's line tables.
 
-After a successful build, the executable is `out/build/win-amd64/ch2k8.exe`.
-An explicit runtime command is:
-
-```powershell
-./out/build/win-amd64/ch2k8.exe --game_data_root ../work/ch2k8/XBOX/disc --gpu_plugin xenos --render_target_path_d3d12 rov
-```
-
-ROV is the current user-validated path for live gameplay on the tested AMD
-adapter. The default host-render-target path produces black live output even
-though replay/camera views render. ROV is slower; performance and one player's
-black head remain unresolved. Full-game completion and Legacy are untested.
+Automatic D3D12 uses RTV on the current path. Earlier black-screen observations
+on AMD were specific to the build and adapter tested. Compare ROV and RTV on
+the same game and driver before drawing conclusions about a new regression.
 
 ## Verify and investigate
 

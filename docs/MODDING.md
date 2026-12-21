@@ -1,6 +1,6 @@
-# Modding the ZMO beta
+# Xbox modding on main
 
-This guide describes the folder-based Xbox mod system in `ZMO-beta1`.
+This guide describes the folder-based Xbox mod system on main. Keep the `ZMO-beta1` compatibility value required by the schema. Released binaries may predate these capabilities.
 The [editor export contract](formats/mod-folder-editor.md) specifies every manifest
 field and payload layout. [CHMOD API 1.3](formats/chmod-1.3.md), the
 [JSON schema](formats/chmod.schema.json) and the [native SDK](../sdk/README.md)
@@ -10,6 +10,17 @@ name. A mod can be distributed as an ordinary folder.
 The [modding policy and development plan](MODDING_POLICY.md) defines package
 distribution, the shared project DLL, authoring checks and release updates.
 See the [recomp backlog](MODDING_BACKLOG.md) for planned features and ownership.
+
+## Porting a content collection
+
+Keep art, manifests, conversion records and release tracking in the content repository.
+For College Basketball Reborn V6, map each replacement to the supported USA Xbox
+source using the table below. Rebuild bindings from clean assets. The
+[PS3 roster experiment](findings/2026-11-20-ps3-roster-conversion.md) covers specific
+samples only. Validate each converted Xbox roster separately. Test world and
+selection variants together, check collection conflicts, then disable the collection
+and reload a copy of an existing save. Keep native changes optional and tied to
+the exact runtime. Proposed hooks in the backlog carry no compatibility guarantee.
 
 ## Install and organize
 
@@ -82,7 +93,7 @@ capability. Viewing a resource in Studio does not imply a loader writer exists.
 Court authoring belongs in Studio. Its export supplies the paired CPU/GPU
 components and manifest. The recomp validates and stages those components against
 the supported source layout. Ordinary DDS repainting retains original geometry
-and markings. No standalone court-building command is provided by this PR.
+and markings.
 For a full court, use **Build Court.cmd** or the installed native tool:
 
 ```text

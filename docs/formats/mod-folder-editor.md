@@ -297,7 +297,7 @@ capability is `hook.player.weight.read`. ABI 2 requires API 1.3 and exactly
 `file`, `sha256`, `abi: 2`, `capabilities`, and `replacements`.
 Use a nonempty capability array and a replacement array of zero to two allowed
 semantic hook IDs. Include each extension capability in the top-level union.
-Use the [hook registry](hook_registry.json) and [SDK ABI](../../sdk/include/chmod/abi.h)
+Use the [hook registry](../../sdk/hooks.json) and [SDK ABI](../../sdk/include/chmod/abi.h)
 for signatures, phases, feature discovery and code generation. The only
 replacement claims are `player.weight.read` and `player.weight.write`,
 each requiring its corresponding extension hook capability.
