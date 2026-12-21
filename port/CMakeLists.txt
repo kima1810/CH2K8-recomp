@@ -65,7 +65,6 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_ram_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_input_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/boot_demo_codegen.py"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/gpu_wait_codegen.py")
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/gpu_wait_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/parallel_animation_codegen.py"
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/geometry_jobs_codegen.py"
@@ -152,11 +151,6 @@ if(TARGET ch2k8_recomp)
     add_custom_command(
         OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
         APPEND
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/run_codegen.py"
-                "${CMAKE_CURRENT_SOURCE_DIR}/../tools/fix_codegen.py"
-                "${CMAKE_CURRENT_SOURCE_DIR}/../tools/optimize_codegen.py"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/general_codegen.py"
-                "${CMAKE_CURRENT_SOURCE_DIR}/../tools/prove_vector_store_ranges.py"
         COMMAND "${CMAKE_COMMAND}" -E touch
                 "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
     )
